@@ -4,7 +4,7 @@ import { Newsreader, Public_Sans, Geist } from 'next/font/google';
 import { AppShell } from '@/components/AppShell';
 
 import './globals.css';
-import { cn } from "@/lib/utils";
+import { cn } from '@/lib/utils';
 
 const display = Newsreader({
   variable: '--font-display',
@@ -12,7 +12,7 @@ const display = Newsreader({
   style: ['normal', 'italic'],
 });
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+const geist = Geist({ subsets: ['latin'], variable: '--font-sans' });
 
 export const metadata: Metadata = {
   title: 'RagDesk',
@@ -24,7 +24,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html
       lang='en'
-      className={cn("h-full", display.variable, "font-sans", geist.variable)}
+      className={cn('h-full', display.variable, 'font-sans', geist.variable)}
     >
       <body className='min-h-full antialiased'>
         <AppShell>{children}</AppShell>

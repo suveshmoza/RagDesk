@@ -10,7 +10,7 @@
     "builtin": true
   },
   "options": {
-    "typeAware":true
+    "typeAware": true
   },
   "ignorePatterns": [".next/**", "out/**", "build/**", "next-env.d.ts"],
   "rules": {
