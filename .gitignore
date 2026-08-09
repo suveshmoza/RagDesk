@@ -1,0 +1,58 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!.env*.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+!.vscode/extensions.json
+*.swp
+*.swo
+.cursor/*
+
+# Logs and local data
+*.log
+logs/
+tmp/
+temp/
+.data/
+data/local/
+*.db
+*.sqlite
+
+# Coverage / test artifacts
+coverage/
+*.out
+*.test
+coverage.out
+frontend/coverage/
+backend/coverage/
+
+# Go
+backend/bin/
+backend/dist/
+vendor/
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/dist/
+frontend/.turbo/
+*.tsbuildinfo
+
+# Models and large local assets
+models/
+*.gguf
+
+# Containers / compose overrides
+docker-compose.override.yml
+
+# Generated binaries
+ragdesk
+ragdesk-api
+ragdesk-worker

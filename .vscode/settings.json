@@ -1,0 +1,6 @@
+{
+  "oxc.path.oxfmt": "frontend/node_modules/oxfmt/.bin/oxfmt",
+  "oxc.path.oxlint": "frontend/node_modules/oxlint/.bin/oxlint",
+  "oxc.path.tsgolint": "frontend/node_modules/tsgolint/.bin/tsgolint",
+  "js/ts.experimental.useTsgo": true
+}

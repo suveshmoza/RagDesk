@@ -1,0 +1,9 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "singleQuote": true,
+  "jsxSingleQuote": true,
+  "sortImports": true,
+  "sortPackageJson": true,
+  "singleAttributePerLine": true,
+  "ignorePatterns": [".next/**", "out/**", "build/**", "coverage/**", "pnpm-lock.yaml"]
+}

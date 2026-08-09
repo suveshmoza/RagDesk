@@ -1,0 +1,34 @@
+import type { Metadata } from 'next';
+import { Newsreader, Public_Sans, Geist } from 'next/font/google';
+
+import { AppShell } from '@/components/AppShell';
+
+import './globals.css';
+import { cn } from "@/lib/utils";
+
+const display = Newsreader({
+  variable: '--font-display',
+  subsets: ['latin'],
+  style: ['normal', 'italic'],
+});
+
+const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+
+export const metadata: Metadata = {
+  title: 'RagDesk',
+  description:
+    'A self-hostable RAG support bot with grounded citations and a built-in eval harness.',
+};
+
+export default function RootLayout({ children }: LayoutProps<'/'>) {
+  return (
+    <html
+      lang='en'
+      className={cn("h-full", display.variable, "font-sans", geist.variable)}
+    >
+      <body className='min-h-full antialiased'>
+        <AppShell>{children}</AppShell>
+      </body>
+    </html>
+  );
+}
