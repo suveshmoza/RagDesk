@@ -1,0 +1,31 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "options": {
+        "code": { "language": "plaintext", "showLineNumbers": false, "showMiniMap": false },
+        "content": "## RagDesk local observability\n\nPrometheus and Jaeger data sources are provisioned automatically.\nAPI metrics and traces wire up in a later phase — this dashboard confirms Grafana boots with working datasources.",
+        "mode": "markdown"
+      },
+      "title": "Welcome",
+      "type": "text"
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["ragdesk"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "title": "RagDesk Overview",
+  "uid": "ragdesk-overview",
+  "version": 1
+}
