@@ -1,4 +1,101 @@
-.PHONY: test test-backend test-frontend lint fmt check build-frontend
+.PHONY: setup up up-observe up-ollama down reset migrate migrate-down seed \
+	test test-backend test-frontend test-integration test-e2e \
+	lint fmt check build-frontend doctor smoke eval \
+	compose-config wait-api wait-frontend
+
+COMPOSE := docker compose
+COMPOSE_OBSERVE := docker compose --profile observability
+COMPOSE_OLLAMA := docker compose --profile ollama
+
+setup: ## Create .env if missing, start core stack, wait for readiness
+	@if [ ! -f .env ]; then \
+		cp .env.example .env; \
+		echo "created .env from .env.example (not overwritten on re-run)"; \
+	else \
+		echo ".env already exists — leaving it unchanged"; \
+	fi
+	$(COMPOSE) up -d --build postgres api worker frontend
+	@$(MAKE) wait-api
+	@$(MAKE) wait-frontend
+	@echo "setup complete. migrate/seed land fully in Phase 3+; DB is reachable."
+
+up: ## Start core services
+	$(COMPOSE) up -d --build postgres api worker frontend
+
+up-observe: ## Start core + observability profile
+	$(COMPOSE_OBSERVE) up -d --build postgres api worker frontend otel-collector prometheus jaeger grafana
+	@$(MAKE) wait-api
+	@echo "Grafana: http://127.0.0.1:3001 (see GRAFANA_ADMIN_* in .env)"
+	@echo "Jaeger:  http://127.0.0.1:16686"
+	@echo "Prometheus: http://127.0.0.1:9090"
+
+up-ollama: ## Start core + Ollama profile
+	$(COMPOSE_OLLAMA) up -d --build postgres api worker frontend ollama
+
+down: ## Stop services without deleting volumes
+	$(COMPOSE_OBSERVE) --profile ollama down
+
+reset: ## Destroy containers and volumes after explicit confirmation
+	@if [ "$${CI:-}" = "true" ] && [ "$${RESET_CONFIRM:-}" = "yes" ]; then \
+		$(COMPOSE_OBSERVE) --profile ollama down -v; \
+		echo "reset complete (CI)"; \
+	elif [ "$${RESET_CONFIRM:-}" = "yes" ]; then \
+		$(COMPOSE_OBSERVE) --profile ollama down -v; \
+		echo "reset complete"; \
+	else \
+		echo "Refusing to reset. Re-run as: RESET_CONFIRM=yes make reset"; \
+		exit 1; \
+	fi
+
+migrate: ## Apply migrations (stub until Phase 3)
+	@echo "No migrations yet (Phase 3). Checking database reachability via API ready endpoint..."
+	@$(MAKE) wait-api
+
+migrate-down: ## Revert one migration (stub until Phase 3)
+	@echo "No migrations yet (Phase 3)."
+
+seed: ## Load sample data (stub until seed lands)
+	@echo "Seed data loader lands in a later phase. Place files under seed-data/."
+
+doctor: ## Check local prerequisites
+	@echo "== tools =="
+	@command -v docker >/dev/null && docker --version || (echo "docker missing" && exit 1)
+	@docker compose version
+	@command -v go >/dev/null && go version || echo "go missing (needed for host-run API)"
+	@command -v pnpm >/dev/null && pnpm --version || echo "pnpm missing (needed for host-run frontend)"
+	@command -v curl >/dev/null && curl --version | head -n1 || (echo "curl missing" && exit 1)
+	@echo "== env =="
+	@if [ -f .env ]; then echo ".env present"; else echo ".env missing — run make setup"; fi
+	@echo "== compose =="
+	@$(MAKE) compose-config >/dev/null && echo "compose config: ok"
+	@echo "== ports (listeners) =="
+	@for p in 3000 8080 5432; do \
+		if command -v lsof >/dev/null; then \
+			lsof -iTCP:$$p -sTCP:LISTEN >/dev/null 2>&1 && echo "port $$p: in use" || echo "port $$p: free"; \
+		fi; \
+	done
+
+compose-config:
+	@if [ -f .env ]; then ENV_FILE=.env; else ENV_FILE=.env.example; fi; \
+	$(COMPOSE) --env-file $$ENV_FILE config >/dev/null; \
+	$(COMPOSE_OBSERVE) --env-file $$ENV_FILE config >/dev/null; \
+	$(COMPOSE_OLLAMA) --env-file $$ENV_FILE config >/dev/null; \
+	echo "compose config ok (env: $$ENV_FILE)"
+
+wait-api:
+	@API_PORT=$${API_PORT:-8080}; ./scripts/wait-for-http.sh "http://127.0.0.1:$${API_PORT}/health/ready" 180
+
+wait-frontend:
+	@FRONTEND_PORT=$${FRONTEND_PORT:-3000}; ./scripts/wait-for-http.sh "http://127.0.0.1:$${FRONTEND_PORT}" 180
+
+smoke: ## Critical-path API smoke against local stack
+	@API_PORT=$${API_PORT:-8080}; \
+	curl -fsS "http://127.0.0.1:$${API_PORT}/health/live" >/dev/null && \
+	curl -fsS "http://127.0.0.1:$${API_PORT}/health/ready" >/dev/null && \
+	echo "smoke ok"
+
+eval:
+	@echo "Offline eval runner lands in a later phase."
 
 test: test-backend test-frontend
 
@@ -8,6 +105,12 @@ test-backend:
 test-frontend:
 	cd frontend && pnpm test
 
+test-integration:
+	@echo "Integration tests land with Phase 3+."
+
+test-e2e:
+	@echo "E2E tests land in a later phase."
+
 lint:
 	cd backend && go vet ./...
 	cd frontend && pnpm lint && pnpm typecheck
@@ -16,8 +119,9 @@ fmt:
 	cd backend && gofmt -w .
 	cd frontend && pnpm format
 
-check: test lint
+check: compose-config test lint
 	cd backend && go build -o /tmp/ragdesk-api ./cmd/api
+	cd backend && go build -o /tmp/ragdesk-worker ./cmd/ingest-worker
 	cd frontend && pnpm build
 
 build-frontend:
