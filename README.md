@@ -14,22 +14,31 @@ A self-hostable RAG support bot with grounded citations and a built-in eval harn
 
 ## Quickstart (local development)
 
-Prerequisites: Go 1.26+, Node 26 (see `.tool-versions`), pnpm 11+, Docker (later phases).
+Prerequisites: Docker + Compose. Optional for host-run: Go 1.26+, Node/pnpm (see `.tool-versions`).
 
 ```bash
-# API
-cd backend
-cp ../.env.example .env   # once .env.example exists
-go run ./cmd/api
+make doctor          # tools, ports, compose config
+make setup           # .env once (never overwrite), build & start core, wait for ready
+make smoke           # /health/live + /health/ready
 
-# Frontend
-cd frontend
-pnpm install
-pnpm dev
+make up-observe      # Grafana :3001, Jaeger :16686, Prometheus :9090 (localhost)
+make up-ollama       # optional local model runtime
+make down            # stop without deleting volumes
+# RESET_CONFIRM=yes make reset
 ```
 
-- API live check: `http://localhost:8080/health/live`
-- Frontend: `http://localhost:3000`
+- Frontend: [http://localhost:3000](http://localhost:3000)
+- API: [http://localhost:8080/health/live](http://localhost:8080/health/live) · `/health/ready`
+- Grafana: [http://127.0.0.1:3001](http://127.0.0.1:3001) (see `GRAFANA_ADMIN_*` in `.env`)
+
+Host-run API/UI against Compose Postgres:
+
+```bash
+cp -n .env.example .env
+docker compose up -d postgres
+cd backend && go run ./cmd/api
+cd frontend && pnpm install && pnpm dev
+```
 
 ## License
 

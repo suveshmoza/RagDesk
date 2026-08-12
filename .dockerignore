@@ -1,0 +1,14 @@
+.git
+.github
+**/.DS_Store
+**/node_modules
+**/.next
+**/coverage
+**/*.md
+**/tmp
+**/.env
+**/.env.*
+!**/.env.example
+backend/bin
+frontend/out
+*.log

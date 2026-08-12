@@ -1,0 +1,7 @@
+.git
+bin
+coverage
+*.md
+.env
+.env.*
+Dockerfile

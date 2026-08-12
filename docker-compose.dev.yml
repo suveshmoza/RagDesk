@@ -1,0 +1,8 @@
+services:
+  api:
+    volumes:
+      - ./backend:/src
+    # Dev override keeps images for now; prefer `go run` on the host during early phases.
+  frontend:
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
