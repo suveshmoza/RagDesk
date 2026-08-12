@@ -12,12 +12,12 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
-		// Avoid slog before logger exists; still keep secrets out of messages via config package.
 		os.Stderr.WriteString("config error: " + err.Error() + "\n")
 		os.Exit(1)
 	}
@@ -25,9 +25,14 @@ func main() {
 	log := observability.NewLogger(cfg.LogLevel)
 	log.Info("starting api", "config", cfg.Redacted())
 
+	checkDB := func(ctx context.Context) error {
+		requireVector := cfg.VectorProvider == config.VectorPGVector
+		return postgres.Ping(ctx, cfg.DatabaseURL, requireVector)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewMux(cfg, log),
+		Handler:           httpapi.NewMux(cfg, log, checkDB),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

@@ -17,11 +17,14 @@ type ctxKey string
 
 const requestIDKey ctxKey = "request_id"
 
+// DBChecker verifies database readiness without exposing connection details.
+type DBChecker func(ctx context.Context) error
+
 // NewMux builds the HTTP handler tree for the API process.
-func NewMux(cfg config.Config, log *slog.Logger) http.Handler {
+func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
-	mux.HandleFunc("GET /health/ready", handleReady(cfg))
+	mux.HandleFunc("GET /health/ready", handleReady(cfg, checkDB))
 	return requestIDMiddleware(log, mux)
 }
 
@@ -31,20 +34,30 @@ func handleLive(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func handleReady(cfg config.Config) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
+func handleReady(cfg config.Config, checkDB DBChecker) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		checks := map[string]any{
 			"config": "ok",
 		}
 		ready := true
 
-		if cfg.ReadyRequireDB {
+		needDB := cfg.ReadyRequireDB || cfg.VectorProvider == config.VectorPGVector || strings.TrimSpace(cfg.DatabaseURL) != ""
+		if needDB {
 			if strings.TrimSpace(cfg.DatabaseURL) == "" {
 				checks["database"] = "missing_config"
 				ready = false
+			} else if checkDB == nil {
+				checks["database"] = "checker_unavailable"
+				ready = false
 			} else {
-				// Phase 1: report configured-but-unverified until a pool exists.
-				checks["database"] = "configured"
+				ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+				defer cancel()
+				if err := checkDB(ctx); err != nil {
+					checks["database"] = "unavailable"
+					ready = false
+				} else {
+					checks["database"] = "ok"
+				}
 			}
 		} else {
 			checks["database"] = "skipped"
