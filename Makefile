@@ -1,4 +1,4 @@
-.PHONY: setup up up-observe up-ollama down reset migrate migrate-down seed \
+.PHONY: setup up up-observe up-ollama down reset migrate migrate-down run-migrate seed \
 	test test-backend test-frontend test-integration test-e2e \
 	lint fmt check build-frontend doctor smoke eval \
 	compose-config wait-api wait-frontend
@@ -17,7 +17,7 @@ setup: ## Create .env if missing, start core stack, wait for readiness
 	$(COMPOSE) up -d --build postgres api worker frontend
 	@$(MAKE) wait-api
 	@$(MAKE) wait-frontend
-	@echo "setup complete. migrate/seed land fully in Phase 3+; DB is reachable."
+	@echo "setup complete. run make migrate; seed lands later. DB is reachable."
 
 up: ## Start core services
 	$(COMPOSE) up -d --build postgres api worker frontend
@@ -47,12 +47,18 @@ reset: ## Destroy containers and volumes after explicit confirmation
 		exit 1; \
 	fi
 
-migrate: ## Apply migrations (stub until Phase 3)
-	@echo "No migrations yet (Phase 3). Checking database reachability via API ready endpoint..."
-	@$(MAKE) wait-api
+migrate: ## Apply pending migrations
+	@$(MAKE) run-migrate CMD=up
 
-migrate-down: ## Revert one migration (stub until Phase 3)
-	@echo "No migrations yet (Phase 3)."
+migrate-down: ## Revert one migration
+	@$(MAKE) run-migrate CMD=down
+
+run-migrate:
+	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	dir="$${MIGRATIONS_DIR:-backend/migrations}"; \
+	case $$dir in /*) ;; *) dir="$(CURDIR)/$$dir" ;; esac; \
+	export MIGRATIONS_DIR=$$dir; \
+	cd backend && go run ./cmd/migrate $${CMD}
 
 seed: ## Load sample data (stub until seed lands)
 	@echo "Seed data loader lands in a later phase. Place files under seed-data/."
@@ -122,6 +128,7 @@ fmt:
 check: compose-config test lint
 	cd backend && go build -o /tmp/ragdesk-api ./cmd/api
 	cd backend && go build -o /tmp/ragdesk-worker ./cmd/ingest-worker
+	cd backend && go build -o /tmp/ragdesk-migrate ./cmd/migrate
 	cd frontend && pnpm build
 
 build-frontend:
