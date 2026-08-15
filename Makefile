@@ -1,7 +1,7 @@
 .PHONY: setup up up-observe up-ollama down reset migrate migrate-down run-migrate seed \
 	test test-backend test-frontend test-integration test-e2e \
 	lint fmt check build-frontend doctor smoke eval \
-	compose-config wait-api wait-frontend
+	compose-config wait-api wait-frontend sqlc
 
 COMPOSE := docker compose
 COMPOSE_OBSERVE := docker compose --profile observability
@@ -111,8 +111,15 @@ test-backend:
 test-frontend:
 	cd frontend && pnpm test
 
+sqlc: ## Generate sqlc query code
+	cd backend && sqlc generate
+
 test-integration:
-	@echo "Integration tests land with Phase 3+."
+	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	dir="$${MIGRATIONS_DIR:-backend/migrations}"; \
+	case $$dir in /*) ;; *) dir="$(CURDIR)/$$dir" ;; esac; \
+	export MIGRATIONS_DIR=$$dir; \
+	cd backend && go test -tags=integration ./tests/integration/...
 
 test-e2e:
 	@echo "E2E tests land in a later phase."
