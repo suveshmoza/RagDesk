@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
@@ -25,8 +27,23 @@ func main() {
 	log := observability.NewLogger(cfg.LogLevel)
 	log.Info("starting api", "config", cfg.Redacted())
 
+	requireVector := cfg.VectorProvider == config.VectorPGVector
+	var pool *pgxpool.Pool
+	if strings.TrimSpace(cfg.DatabaseURL) != "" {
+		openCtx, openCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		pool, err = postgres.OpenPool(openCtx, cfg.DatabaseURL)
+		openCancel()
+		if err != nil {
+			log.Error("database pool", "err", err)
+			os.Exit(1)
+		}
+		defer pool.Close()
+	}
+
 	checkDB := func(ctx context.Context) error {
-		requireVector := cfg.VectorProvider == config.VectorPGVector
+		if pool != nil {
+			return postgres.PingPool(ctx, pool, requireVector)
+		}
 		return postgres.Ping(ctx, cfg.DatabaseURL, requireVector)
 	}
 
@@ -55,9 +72,9 @@ func main() {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer shutCancel()
+	if err := srv.Shutdown(shutCtx); err != nil {
 		log.Error("graceful shutdown failed", "err", err)
 		os.Exit(1)
 	}
