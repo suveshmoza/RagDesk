@@ -79,6 +79,11 @@ func (s *Store) RecoverStaleIngestionJobs(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
+func (s *Store) ClearIngestionJobs(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM ingestion_jobs`)
+	return store.MapError(err)
+}
+
 func execAffected(n int64, err error) error {
 	if err != nil {
 		return store.MapError(err)

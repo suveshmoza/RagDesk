@@ -115,11 +115,12 @@ sqlc: ## Generate sqlc query code
 	cd backend && sqlc generate
 
 test-integration:
+	@$(COMPOSE) stop worker >/dev/null 2>&1 || true
 	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
 	dir="$${MIGRATIONS_DIR:-backend/migrations}"; \
 	case $$dir in /*) ;; *) dir="$(CURDIR)/$$dir" ;; esac; \
 	export MIGRATIONS_DIR=$$dir; \
-	cd backend && go test -tags=integration ./tests/integration/...
+	cd backend && go test -count=1 -tags=integration ./tests/integration/...
 
 test-e2e:
 	@echo "E2E tests land in a later phase."

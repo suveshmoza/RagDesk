@@ -66,7 +66,12 @@ func migrateUp(dsn string) error {
 
 func migrationsDir() (string, error) {
 	if d := strings.TrimSpace(os.Getenv("MIGRATIONS_DIR")); d != "" {
-		return filepath.Abs(d)
+		abs, err := filepath.Abs(d)
+		if err == nil {
+			if st, err := os.Stat(abs); err == nil && st.IsDir() {
+				return abs, nil
+			}
+		}
 	}
 	candidates := []string{
 		"migrations",
