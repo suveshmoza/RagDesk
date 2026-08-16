@@ -11,11 +11,15 @@ import (
 )
 
 type Querier interface {
+	ClaimIngestionJob(ctx context.Context, arg ClaimIngestionJobParams) (IngestionJob, error)
+	CompleteIngestionJob(ctx context.Context, arg CompleteIngestionJobParams) (int64, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	DeadLetterIngestionJob(ctx context.Context, arg DeadLetterIngestionJobParams) (int64, error)
 	DeleteChunksByDocument(ctx context.Context, arg DeleteChunksByDocumentParams) error
 	EnqueueIngestionJob(ctx context.Context, arg EnqueueIngestionJobParams) (IngestionJob, error)
+	FailIngestionJobRetry(ctx context.Context, arg FailIngestionJobRetryParams) (int64, error)
 	GetChunksByIDs(ctx context.Context, arg GetChunksByIDsParams) ([]Chunk, error)
 	GetDocument(ctx context.Context, arg GetDocumentParams) (Document, error)
 	GetIngestionJob(ctx context.Context, arg GetIngestionJobParams) (IngestionJob, error)
@@ -26,7 +30,10 @@ type Querier interface {
 	InsertChunks(ctx context.Context, arg []InsertChunksParams) (int64, error)
 	ListChunksByDocument(ctx context.Context, arg ListChunksByDocumentParams) ([]Chunk, error)
 	ListDocumentsByOrg(ctx context.Context, orgID uuid.UUID) ([]Document, error)
+	RecoverStaleIngestionJobs(ctx context.Context) (int64, error)
+	RenewLease(ctx context.Context, arg RenewLeaseParams) (int64, error)
 	UpdateDocumentStatus(ctx context.Context, arg UpdateDocumentStatusParams) (int64, error)
+	UpdateIngestionJobMaxAttempts(ctx context.Context, arg UpdateIngestionJobMaxAttemptsParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

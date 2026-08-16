@@ -5,3 +5,81 @@ RETURNING *;
 
 -- name: GetIngestionJob :one
 SELECT * FROM ingestion_jobs WHERE org_id = $1 AND id = $2;
+
+-- name: ClaimIngestionJob :one
+UPDATE ingestion_jobs
+SET 
+    status = 'running',
+    locked_by = $1,
+    lease_expires_at = $2,
+    attempt_count = attempt_count + 1,
+    updated_at = now()
+WHERE id = (
+    SELECT id FROM ingestion_jobs
+    WHERE status IN ('queued', 'retrying') 
+        AND available_at<=now() 
+    ORDER BY created_at
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+RETURNING *;
+
+-- name: RenewLease :execrows
+UPDATE ingestion_jobs
+SET lease_expires_at = $3,updated_at = now()
+WHERE id =$1 
+AND locked_by = $2 
+AND status='running';
+
+-- name: CompleteIngestionJob :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'succeeded',
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  last_error = NULL,
+  updated_at = now()
+WHERE id = $1
+  AND locked_by = $2
+  AND status = 'running';
+
+-- name: FailIngestionJobRetry :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'retrying',
+  available_at = $3,
+  last_error = $4,
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  updated_at = now()
+WHERE id = $1
+  AND locked_by = $2
+  AND status = 'running';
+
+-- name: DeadLetterIngestionJob :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'dead',
+  last_error = $3,
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  updated_at = now()
+WHERE id = $1
+  AND locked_by = $2
+  AND status = 'running';
+
+-- name: RecoverStaleIngestionJobs :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'retrying',
+  available_at = now(),
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  updated_at = now()
+WHERE status = 'running'
+  AND lease_expires_at < now();
+
+-- name: UpdateIngestionJobMaxAttempts :execrows
+UPDATE ingestion_jobs
+SET max_attempts = $2, updated_at = now()
+WHERE id = $1;

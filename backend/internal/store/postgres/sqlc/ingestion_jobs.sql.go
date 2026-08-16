@@ -7,9 +7,109 @@ package sqlc
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const claimIngestionJob = `-- name: ClaimIngestionJob :one
+UPDATE ingestion_jobs
+SET 
+    status = 'running',
+    locked_by = $1,
+    lease_expires_at = $2,
+    attempt_count = attempt_count + 1,
+    updated_at = now()
+WHERE id = (
+    SELECT id FROM ingestion_jobs
+    WHERE status IN ('queued', 'retrying') 
+        AND available_at<=now() 
+    ORDER BY created_at
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+RETURNING id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at
+`
+
+type ClaimIngestionJobParams struct {
+	LockedBy       *string
+	LeaseExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) ClaimIngestionJob(ctx context.Context, arg ClaimIngestionJobParams) (IngestionJob, error) {
+	row := q.db.QueryRow(ctx, claimIngestionJob, arg.LockedBy, arg.LeaseExpiresAt)
+	var i IngestionJob
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.DocumentID,
+		&i.Operation,
+		&i.Status,
+		&i.AttemptCount,
+		&i.MaxAttempts,
+		&i.AvailableAt,
+		&i.LeaseExpiresAt,
+		&i.LockedBy,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const completeIngestionJob = `-- name: CompleteIngestionJob :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'succeeded',
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  last_error = NULL,
+  updated_at = now()
+WHERE id = $1
+  AND locked_by = $2
+  AND status = 'running'
+`
+
+type CompleteIngestionJobParams struct {
+	ID       uuid.UUID
+	LockedBy *string
+}
+
+func (q *Queries) CompleteIngestionJob(ctx context.Context, arg CompleteIngestionJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeIngestionJob, arg.ID, arg.LockedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deadLetterIngestionJob = `-- name: DeadLetterIngestionJob :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'dead',
+  last_error = $3,
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  updated_at = now()
+WHERE id = $1
+  AND locked_by = $2
+  AND status = 'running'
+`
+
+type DeadLetterIngestionJobParams struct {
+	ID        uuid.UUID
+	LockedBy  *string
+	LastError *string
+}
+
+func (q *Queries) DeadLetterIngestionJob(ctx context.Context, arg DeadLetterIngestionJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deadLetterIngestionJob, arg.ID, arg.LockedBy, arg.LastError)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const enqueueIngestionJob = `-- name: EnqueueIngestionJob :one
 INSERT INTO ingestion_jobs (org_id, document_id, operation, status)
@@ -44,6 +144,40 @@ func (q *Queries) EnqueueIngestionJob(ctx context.Context, arg EnqueueIngestionJ
 	return i, err
 }
 
+const failIngestionJobRetry = `-- name: FailIngestionJobRetry :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'retrying',
+  available_at = $3,
+  last_error = $4,
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  updated_at = now()
+WHERE id = $1
+  AND locked_by = $2
+  AND status = 'running'
+`
+
+type FailIngestionJobRetryParams struct {
+	ID          uuid.UUID
+	LockedBy    *string
+	AvailableAt time.Time
+	LastError   *string
+}
+
+func (q *Queries) FailIngestionJobRetry(ctx context.Context, arg FailIngestionJobRetryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failIngestionJobRetry,
+		arg.ID,
+		arg.LockedBy,
+		arg.AvailableAt,
+		arg.LastError,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getIngestionJob = `-- name: GetIngestionJob :one
 SELECT id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at FROM ingestion_jobs WHERE org_id = $1 AND id = $2
 `
@@ -72,4 +206,65 @@ func (q *Queries) GetIngestionJob(ctx context.Context, arg GetIngestionJobParams
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const recoverStaleIngestionJobs = `-- name: RecoverStaleIngestionJobs :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'retrying',
+  available_at = now(),
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  updated_at = now()
+WHERE status = 'running'
+  AND lease_expires_at < now()
+`
+
+func (q *Queries) RecoverStaleIngestionJobs(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, recoverStaleIngestionJobs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const renewLease = `-- name: RenewLease :execrows
+UPDATE ingestion_jobs
+SET lease_expires_at = $3,updated_at = now()
+WHERE id =$1 
+AND locked_by = $2 
+AND status='running'
+`
+
+type RenewLeaseParams struct {
+	ID             uuid.UUID
+	LockedBy       *string
+	LeaseExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renewLease, arg.ID, arg.LockedBy, arg.LeaseExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateIngestionJobMaxAttempts = `-- name: UpdateIngestionJobMaxAttempts :execrows
+UPDATE ingestion_jobs
+SET max_attempts = $2, updated_at = now()
+WHERE id = $1
+`
+
+type UpdateIngestionJobMaxAttemptsParams struct {
+	ID          uuid.UUID
+	MaxAttempts int32
+}
+
+func (q *Queries) UpdateIngestionJobMaxAttempts(ctx context.Context, arg UpdateIngestionJobMaxAttemptsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateIngestionJobMaxAttempts, arg.ID, arg.MaxAttempts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
