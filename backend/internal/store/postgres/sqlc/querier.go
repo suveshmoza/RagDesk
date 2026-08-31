@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	ClaimIngestionJob(ctx context.Context, arg ClaimIngestionJobParams) (IngestionJob, error)
 	CompleteIngestionJob(ctx context.Context, arg CompleteIngestionJobParams) (int64, error)
+	CountUsersByRole(ctx context.Context, role string) (int64, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)

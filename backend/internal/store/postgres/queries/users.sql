@@ -8,3 +8,6 @@ SELECT * FROM users WHERE org_id = $1 AND id = $2;
 
 -- name: GetUserByEmail :one
 SELECT * FROM users WHERE org_id = $1 AND email = $2;
+
+-- name: CountUsersByRole :one
+SELECT count(*)::bigint FROM users WHERE role = $1;

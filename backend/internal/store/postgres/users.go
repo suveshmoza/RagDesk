@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres/sqlc"
 )
 
@@ -28,4 +29,18 @@ func (s *Store) GetUserByEmail(ctx context.Context, orgID uuid.UUID, email strin
 		OrgID: orgID,
 		Email: email,
 	}))
+}
+
+func (s *Store) CountUsersByRole(ctx context.Context, role string) (int64, error) {
+	n, err := s.q.CountUsersByRole(ctx, role)
+	if err != nil {
+		return 0, store.MapError(err)
+	}
+	return n, nil
+}
+
+// ResetBootstrapState removes organizations and users (integration tests only).
+func (s *Store) ResetBootstrapState(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `TRUNCATE sessions, users, organizations RESTART IDENTITY CASCADE`)
+	return store.MapError(err)
 }

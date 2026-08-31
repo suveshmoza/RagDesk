@@ -1,4 +1,4 @@
-.PHONY: setup up up-observe up-ollama down reset migrate migrate-down run-migrate seed \
+.PHONY: setup up up-observe up-ollama down reset migrate migrate-down bootstrap run-migrate seed \
 	test test-backend test-frontend test-integration test-e2e \
 	lint fmt check build-frontend doctor smoke eval \
 	compose-config wait-api wait-frontend sqlc
@@ -62,6 +62,10 @@ run-migrate:
 
 seed: ## Load sample data (stub until seed lands)
 	@echo "Seed data loader lands in a later phase. Place files under seed-data/."
+
+bootstrap: ## Create first org and admin (one-time; requires BOOTSTRAP_* in .env)
+	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	cd backend && go run ./cmd/bootstrap
 
 doctor: ## Check local prerequisites
 	@echo "== tools =="
@@ -137,6 +141,7 @@ check: compose-config test lint
 	cd backend && go build -o /tmp/ragdesk-api ./cmd/api
 	cd backend && go build -o /tmp/ragdesk-worker ./cmd/ingest-worker
 	cd backend && go build -o /tmp/ragdesk-migrate ./cmd/migrate
+	cd backend && go build -o /tmp/ragdesk-bootstrap ./cmd/bootstrap
 	cd frontend && pnpm build
 
 build-frontend:
