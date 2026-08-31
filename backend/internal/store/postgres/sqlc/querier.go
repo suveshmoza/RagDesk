@@ -16,9 +16,12 @@ type Querier interface {
 	CountUsersByRole(ctx context.Context, role string) (int64, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
+	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeadLetterIngestionJob(ctx context.Context, arg DeadLetterIngestionJobParams) (int64, error)
 	DeleteChunksByDocument(ctx context.Context, arg DeleteChunksByDocumentParams) error
+	DeleteSession(ctx context.Context, id uuid.UUID) error
+	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	EnqueueIngestionJob(ctx context.Context, arg EnqueueIngestionJobParams) (IngestionJob, error)
 	FailIngestionJobRetry(ctx context.Context, arg FailIngestionJobRetryParams) (int64, error)
 	GetChunksByIDs(ctx context.Context, arg GetChunksByIDsParams) ([]Chunk, error)
@@ -26,6 +29,8 @@ type Querier interface {
 	GetIngestionJob(ctx context.Context, arg GetIngestionJobParams) (IngestionJob, error)
 	GetOrganizationByID(ctx context.Context, id uuid.UUID) (Organization, error)
 	GetOrganizationBySlug(ctx context.Context, slug string) (Organization, error)
+	GetSessionByTokenHash(ctx context.Context, tokenHash string) (Session, error)
+	GetSessionWithUser(ctx context.Context, tokenHash string) (GetSessionWithUserRow, error)
 	GetUserByEmail(ctx context.Context, arg GetUserByEmailParams) (User, error)
 	GetUserByID(ctx context.Context, arg GetUserByIDParams) (User, error)
 	InsertChunks(ctx context.Context, arg []InsertChunksParams) (int64, error)
