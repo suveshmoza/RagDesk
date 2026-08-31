@@ -15,6 +15,7 @@ func setLocalDefaults(t *testing.T) {
 	t.Setenv("SHUTDOWN_TIMEOUT_SEC", "")
 	t.Setenv("READY_REQUIRE_DB", "false")
 	t.Setenv("DATABASE_URL", "postgres://ragdesk:local-only@localhost:5432/ragdesk?sslmode=disable")
+	t.Setenv("SESSION_SECRET", "test-session-secret-min-16")
 	t.Setenv("VECTOR_PROVIDER", "pgvector")
 	t.Setenv("EMBEDDING_PROVIDER", "ollama")
 	t.Setenv("EMBEDDING_MODEL", "nomic-embed-text")

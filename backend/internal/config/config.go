@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -52,6 +53,25 @@ type Config struct {
 	WorkerID         string
 }
 
+// BootstrapConfig holds one-time admin bootstrap settings from the environment.
+type BootstrapConfig struct {
+	DatabaseURL   string
+	SessionSecret string
+	Token         string
+	OrgSlug       string
+	OrgName       string
+	AdminEmail    string
+	AdminPassword string
+}
+
+const (
+	minSessionSecretLen     = 16
+	minBootstrapTokenLen    = 16
+	minBootstrapPasswordLen = 12
+)
+
+var bootstrapSlugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
 // Load reads and validates configuration from environment variables.
 // Secret values are never included in returned error messages.
 func Load() (Config, error) {
@@ -95,6 +115,59 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
+// LoadBootstrap reads bootstrap CLI configuration from the environment.
+func LoadBootstrap() (BootstrapConfig, error) {
+	cfg := BootstrapConfig{
+		DatabaseURL:   os.Getenv("DATABASE_URL"),
+		SessionSecret: os.Getenv("SESSION_SECRET"),
+		Token:         os.Getenv("BOOTSTRAP_TOKEN"),
+		OrgSlug:       os.Getenv("BOOTSTRAP_ORG_SLUG"),
+		OrgName:       os.Getenv("BOOTSTRAP_ORG_NAME"),
+		AdminEmail:    os.Getenv("BOOTSTRAP_ADMIN_EMAIL"),
+		AdminPassword: os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"),
+	}
+	if err := cfg.Validate(); err != nil {
+		return BootstrapConfig{}, err
+	}
+	return cfg, nil
+}
+
+// Validate checks bootstrap invariants. Secrets are never included in errors.
+func (c BootstrapConfig) Validate() error {
+	if strings.TrimSpace(c.DatabaseURL) == "" {
+		return fmt.Errorf("DATABASE_URL is required")
+	}
+	if strings.TrimSpace(c.SessionSecret) == "" {
+		return fmt.Errorf("SESSION_SECRET is required")
+	}
+	if len(c.SessionSecret) < minSessionSecretLen {
+		return fmt.Errorf("SESSION_SECRET must be at least %d characters", minSessionSecretLen)
+	}
+	if strings.TrimSpace(c.Token) == "" {
+		return fmt.Errorf("BOOTSTRAP_TOKEN is required")
+	}
+	if len(c.Token) < minBootstrapTokenLen {
+		return fmt.Errorf("BOOTSTRAP_TOKEN must be at least %d characters", minBootstrapTokenLen)
+	}
+	if strings.TrimSpace(c.OrgSlug) == "" {
+		return fmt.Errorf("BOOTSTRAP_ORG_SLUG is required")
+	}
+	if !bootstrapSlugPattern.MatchString(c.OrgSlug) {
+		return fmt.Errorf("BOOTSTRAP_ORG_SLUG must be lowercase letters, digits, and hyphens")
+	}
+	if strings.TrimSpace(c.OrgName) == "" {
+		return fmt.Errorf("BOOTSTRAP_ORG_NAME is required")
+	}
+	email := strings.TrimSpace(c.AdminEmail)
+	if email == "" || !strings.Contains(email, "@") {
+		return fmt.Errorf("BOOTSTRAP_ADMIN_EMAIL must be a valid email")
+	}
+	if len(c.AdminPassword) < minBootstrapPasswordLen {
+		return fmt.Errorf("BOOTSTRAP_ADMIN_PASSWORD must be at least %d characters", minBootstrapPasswordLen)
+	}
+	return nil
+}
+
 // Validate checks invariants that do not require network I/O.
 func (c Config) Validate() error {
 	switch strings.ToLower(c.AppEnv) {
@@ -122,6 +195,13 @@ func (c Config) Validate() error {
 	}
 	if c.MaxQuestionChars <= 0 {
 		return fmt.Errorf("MAX_QUESTION_CHARS must be positive")
+	}
+
+	if strings.TrimSpace(c.SessionSecret) == "" {
+		return fmt.Errorf("SESSION_SECRET is required")
+	}
+	if len(c.SessionSecret) < minSessionSecretLen {
+		return fmt.Errorf("SESSION_SECRET must be at least %d characters", minSessionSecretLen)
 	}
 
 	if c.ReadyRequireDB && strings.TrimSpace(c.DatabaseURL) == "" {
