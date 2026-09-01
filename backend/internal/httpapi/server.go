@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
 type ctxKey string
@@ -21,10 +22,12 @@ const requestIDKey ctxKey = "request_id"
 type DBChecker func(ctx context.Context) error
 
 // NewMux builds the HTTP handler tree for the API process.
-func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker) http.Handler {
+func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
 	mux.HandleFunc("GET /health/ready", handleReady(cfg, checkDB))
+	mux.Handle("POST /api/v1/auth/login", handleLogin(cfg, db))
+	mux.Handle("GET /api/v1/auth/me", Authenticate(db, RequireAuth(handleMe(db))))
 	return requestIDMiddleware(log, mux)
 }
 

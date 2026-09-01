@@ -47,9 +47,14 @@ func main() {
 		return postgres.Ping(ctx, cfg.DatabaseURL, requireVector)
 	}
 
+	var db *postgres.Store
+	if pool != nil {
+		db = postgres.NewStore(pool)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewMux(cfg, log, checkDB),
+		Handler:           httpapi.NewMux(cfg, log, checkDB, db),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
