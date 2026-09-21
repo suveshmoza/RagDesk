@@ -30,6 +30,8 @@ type Config struct {
 	DatabaseURL     string
 	// ReadyRequireDB controls whether /health/ready requires a live database.
 	ReadyRequireDB bool
+	// ReadyRequireProviders probes embedding/vector during CheckCompatibility.
+	ReadyRequireProviders bool
 
 	SessionSecret string
 
@@ -81,8 +83,9 @@ func Load() (Config, error) {
 		ShutdownTimeout:    15 * time.Second,
 		LogLevel:           getenv("LOG_LEVEL", "info"),
 		DatabaseURL:        os.Getenv("DATABASE_URL"),
-		ReadyRequireDB:     getenvBool("READY_REQUIRE_DB", false),
-		SessionSecret:      os.Getenv("SESSION_SECRET"),
+		ReadyRequireDB:        getenvBool("READY_REQUIRE_DB", false),
+		ReadyRequireProviders: getenvBool("READY_REQUIRE_PROVIDERS", false),
+		SessionSecret:         os.Getenv("SESSION_SECRET"),
 		VectorProvider:     strings.ToLower(getenv("VECTOR_PROVIDER", VectorPGVector)),
 		QdrantURL:          getenv("QDRANT_URL", "http://localhost:6333"),
 		PineconeAPIKey:     os.Getenv("PINECONE_API_KEY"),
@@ -208,6 +211,10 @@ func (c Config) Validate() error {
 		return fmt.Errorf("DATABASE_URL is required when READY_REQUIRE_DB=true")
 	}
 
+	if c.VectorProvider == VectorPGVector && c.EmbeddingDimension > 0 && c.EmbeddingDimension != 768 {
+		return fmt.Errorf("EMBEDDING_DIMENSION must be 768 when VECTOR_PROVIDER=pgvector")
+	}
+
 	if err := c.validateProviders(); err != nil {
 		return err
 	}
@@ -297,8 +304,9 @@ func (c Config) Redacted() map[string]any {
 		"shutdown_timeout":    c.ShutdownTimeout.String(),
 		"log_level":           c.LogLevel,
 		"database_url_set":    strings.TrimSpace(c.DatabaseURL) != "",
-		"ready_require_db":    c.ReadyRequireDB,
-		"session_secret_set":  strings.TrimSpace(c.SessionSecret) != "",
+		"ready_require_db":        c.ReadyRequireDB,
+		"ready_require_providers": c.ReadyRequireProviders,
+		"session_secret_set":      strings.TrimSpace(c.SessionSecret) != "",
 		"vector_provider":     c.VectorProvider,
 		"qdrant_url_set":      strings.TrimSpace(c.QdrantURL) != "",
 		"pinecone_key_set":    strings.TrimSpace(c.PineconeAPIKey) != "",
