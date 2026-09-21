@@ -60,10 +60,19 @@ func TestLoginSuccessSetsCookiesAndMe(t *testing.T) {
 
 	meReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
 	meReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session})
+	meReq.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
 	meRec := httptest.NewRecorder()
 	mux.ServeHTTP(meRec, meReq)
 	if meRec.Code != http.StatusOK {
 		t.Fatalf("me status = %d body=%s", meRec.Code, meRec.Body.String())
+	}
+	var meBody map[string]any
+	if err := json.Unmarshal(meRec.Body.Bytes(), &meBody); err != nil {
+		t.Fatal(err)
+	}
+	org, _ := meBody["org"].(map[string]any)
+	if org == nil || org["slug"] != slug || org["name"] != slug {
+		t.Fatalf("org = %#v", meBody["org"])
 	}
 }
 
@@ -88,6 +97,120 @@ func TestLoginWrongPasswordAndUnknownEmailAreGeneric401(t *testing.T) {
 		if rec.Header().Get("Set-Cookie") != "" {
 			t.Fatal("must not set cookies on failed login")
 		}
+	}
+}
+
+func TestLogoutClearsSessionAndMeUnauthorized(t *testing.T) {
+	s := openStore(t)
+	slug := "logout-" + uuid.NewString()[:8]
+	email := "admin@" + slug + ".test"
+	password := "integration-login-password"
+	seedOrgAdminWithPassword(t, s, slug, email, password)
+	mux := newAuthMux(s)
+
+	loginRec := postLogin(t, mux, slug, email, password)
+	session := cookieValue(t, loginRec, auth.SessionCookieName)
+	csrf := cookieValue(t, loginRec, auth.CSRFCookieName)
+
+	logoutReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	logoutReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session})
+	logoutReq.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
+	logoutReq.Header.Set(auth.CSRFCookieHeader, csrf)
+	logoutRec := httptest.NewRecorder()
+	mux.ServeHTTP(logoutRec, logoutReq)
+	if logoutRec.Code != http.StatusNoContent {
+		t.Fatalf("logout status = %d body=%s", logoutRec.Code, logoutRec.Body.String())
+	}
+
+	meReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	meReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session})
+	meRec := httptest.NewRecorder()
+	mux.ServeHTTP(meRec, meReq)
+	if meRec.Code != http.StatusUnauthorized {
+		t.Fatalf("me after logout status = %d, want 401", meRec.Code)
+	}
+}
+
+func TestLogoutWithoutCSRFWhenAuthedIsForbidden(t *testing.T) {
+	s := openStore(t)
+	slug := "logout-csrf-" + uuid.NewString()[:8]
+	email := "admin@" + slug + ".test"
+	password := "integration-login-password"
+	seedOrgAdminWithPassword(t, s, slug, email, password)
+	mux := newAuthMux(s)
+
+	loginRec := postLogin(t, mux, slug, email, password)
+	session := cookieValue(t, loginRec, auth.SessionCookieName)
+	csrf := cookieValue(t, loginRec, auth.CSRFCookieName)
+
+	logoutReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	logoutReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session})
+	logoutReq.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
+	// missing X-CSRF-Token header
+	logoutRec := httptest.NewRecorder()
+	mux.ServeHTTP(logoutRec, logoutReq)
+	if logoutRec.Code != http.StatusForbidden {
+		t.Fatalf("logout without CSRF status = %d, want 403", logoutRec.Code)
+	}
+}
+
+func TestLogoutAnonymousIsIdempotent(t *testing.T) {
+	s := openStore(t)
+	mux := newAuthMux(s)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+}
+
+func TestExpiredSessionMeUnauthorized(t *testing.T) {
+	s := openStore(t)
+	slug := "expired-" + uuid.NewString()[:8]
+	email := "admin@" + slug + ".test"
+	password := "integration-login-password"
+	user := seedOrgAdminWithPassword(t, s, slug, email, password)
+
+	raw, hash, err := auth.NewSessionToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateSession(ctx(t), user.ID, hash, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	mux := newAuthMux(s)
+	meReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	meReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: raw})
+	meRec := httptest.NewRecorder()
+	mux.ServeHTTP(meRec, meReq)
+	if meRec.Code != http.StatusUnauthorized {
+		t.Fatalf("me status = %d, want 401 body=%s", meRec.Code, meRec.Body.String())
+	}
+}
+
+func TestMeRefreshesMissingCSRFCookie(t *testing.T) {
+	s := openStore(t)
+	slug := "csrf-refresh-" + uuid.NewString()[:8]
+	email := "admin@" + slug + ".test"
+	password := "integration-login-password"
+	seedOrgAdminWithPassword(t, s, slug, email, password)
+	mux := newAuthMux(s)
+
+	loginRec := postLogin(t, mux, slug, email, password)
+	session := cookieValue(t, loginRec, auth.SessionCookieName)
+
+	meReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	meReq.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session})
+	meRec := httptest.NewRecorder()
+	mux.ServeHTTP(meRec, meReq)
+	if meRec.Code != http.StatusOK {
+		t.Fatalf("me status = %d body=%s", meRec.Code, meRec.Body.String())
+	}
+	if cookieValue(t, meRec, auth.CSRFCookieName) == "" {
+		t.Fatal("expected CSRF cookie refresh on /me")
 	}
 }
 

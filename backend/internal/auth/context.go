@@ -13,6 +13,8 @@ const authContextKey ctxKey = "auth_context"
 type Context struct {
 	UserID    uuid.UUID
 	OrgID     uuid.UUID
+	OrgSlug   string
+	OrgName   string
 	Role      string
 	Email     string
 	SessionID uuid.UUID

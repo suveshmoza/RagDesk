@@ -19,7 +19,7 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-func handleLogin(cfg config.Config, db *postgres.Store) http.Handler {
+func handleLogin(cfg config.Config, db *postgres.Store, limiter *loginLimiter) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 
@@ -36,7 +36,7 @@ func handleLogin(cfg config.Config, db *postgres.Store) http.Handler {
 			return
 		}
 
-		if loginRateLimited(r) {
+		if limiter != nil && !limiter.Allow(clientIP(r)) {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many requests"})
 			return
 		}

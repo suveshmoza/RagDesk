@@ -23,11 +23,14 @@ type DBChecker func(ctx context.Context) error
 
 // NewMux builds the HTTP handler tree for the API process.
 func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres.Store) http.Handler {
+	limiter := newLoginLimiter(defaultLoginLimit, defaultLoginWindow)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
 	mux.HandleFunc("GET /health/ready", handleReady(cfg, checkDB))
-	mux.Handle("POST /api/v1/auth/login", handleLogin(cfg, db))
-	mux.Handle("GET /api/v1/auth/me", Authenticate(db, RequireAuth(handleMe(db))))
+	mux.Handle("POST /api/v1/auth/login", handleLogin(cfg, db, limiter))
+	mux.Handle("GET /api/v1/auth/me", Authenticate(db, RequireAuth(handleMe(cfg))))
+	mux.Handle("POST /api/v1/auth/logout", Authenticate(db, requireCSRFWhenAuthed(handleLogout(cfg, db))))
 	return requestIDMiddleware(log, mux)
 }
 

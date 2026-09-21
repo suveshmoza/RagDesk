@@ -33,6 +33,10 @@ func writeInternal(w http.ResponseWriter) {
 	writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error"})
 }
 
+func writeForbiddenCSRF(w http.ResponseWriter) {
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": "csrf validation failed"})
+}
+
 func publicUser(id uuid.UUID, email, role string, orgID uuid.UUID) map[string]any {
 	return map[string]any{
 		"id":     id,
@@ -40,8 +44,4 @@ func publicUser(id uuid.UUID, email, role string, orgID uuid.UUID) map[string]an
 		"role":   role,
 		"org_id": orgID,
 	}
-}
-
-func loginRateLimited(_ *http.Request) bool {
-	return false
 }
