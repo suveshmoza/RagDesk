@@ -85,6 +85,62 @@ func TestRequireAuthAllowsContext(t *testing.T) {
 	}
 }
 
+func TestRequireRoleRejectsMember(t *testing.T) {
+	called := false
+	h := httpapi.RequireRole(auth.RoleAdmin)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		called = true
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/ping", nil)
+	req = req.WithContext(auth.WithContext(req.Context(), auth.Context{
+		UserID: uuid.New(),
+		OrgID:  uuid.New(),
+		Role:   auth.RoleMember,
+		Email:  "member@acme.test",
+	}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+	if called {
+		t.Fatal("next handler should not run")
+	}
+}
+
+func TestRequireRoleAllowsAdmin(t *testing.T) {
+	called := false
+	h := httpapi.RequireRole(auth.RoleAdmin)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/ping", nil)
+	req = req.WithContext(auth.WithContext(req.Context(), auth.Context{
+		UserID: uuid.New(),
+		OrgID:  uuid.New(),
+		Role:   auth.RoleAdmin,
+		Email:  "admin@acme.test",
+	}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent || !called {
+		t.Fatalf("status = %d called=%v", rec.Code, called)
+	}
+}
+
+func TestRequireRoleUnauthorizedWithoutContext(t *testing.T) {
+	h := httpapi.RequireRole(auth.RoleAdmin)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
 func TestAuthenticateMissingCookieIsAnonymous(t *testing.T) {
 	h := httpapi.Authenticate(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := auth.ContextFromRequest(r.Context()); ok {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/suveshmoza/ragdesk/backend/internal/auth"
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
@@ -31,6 +32,8 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	mux.Handle("POST /api/v1/auth/login", handleLogin(cfg, db, limiter))
 	mux.Handle("GET /api/v1/auth/me", Authenticate(db, RequireAuth(handleMe(cfg))))
 	mux.Handle("POST /api/v1/auth/logout", Authenticate(db, requireCSRFWhenAuthed(handleLogout(cfg, db))))
+	mux.Handle("GET /api/v1/admin/ping", Authenticate(db, RequireAuth(RequireRole(auth.RoleAdmin)(handleAdminPing()))))
+	mux.Handle("GET /api/v1/documents/{id}", Authenticate(db, RequireAuth(handleGetDocument(db))))
 	return requestIDMiddleware(log, mux)
 }
 

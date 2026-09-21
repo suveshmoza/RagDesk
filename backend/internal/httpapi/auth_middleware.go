@@ -53,6 +53,29 @@ func RequireAuth(next http.Handler) http.Handler {
 	})
 }
 
+// RequireRole rejects authenticated callers whose role is not one of allowed.
+// Call after RequireAuth. Mismatch → 403; missing context → 401.
+func RequireRole(allowed ...string) func(http.Handler) http.Handler {
+	set := make(map[string]struct{}, len(allowed))
+	for _, role := range allowed {
+		set[role] = struct{}{}
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ac, ok := auth.ContextFromRequest(r.Context())
+			if !ok {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
+				return
+			}
+			if _, ok := set[ac.Role]; !ok {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // RequireCSRF rejects mutating requests whose X-CSRF-Token header does not
 // match the ragdesk_csrf cookie (double-submit). Safe methods pass through.
 func RequireCSRF(next http.Handler) http.Handler {
