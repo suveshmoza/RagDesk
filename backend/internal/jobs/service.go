@@ -55,6 +55,14 @@ func (s *Service) Fail(ctx context.Context, job *Job, workerID string, err error
 	return s.db.FailIngestionJobRetry(ctx, job.ID, workerID, time.Now().Add(delay), lastError)
 }
 
+// FailPermanent dead-letters the job immediately (auth/invalid/missing document).
+func (s *Service) FailPermanent(ctx context.Context, job *Job, workerID string, err error) error {
+	if job == nil {
+		return errNilJob
+	}
+	return s.db.DeadLetterIngestionJob(ctx, job.ID, workerID, sanitizeError(err))
+}
+
 func (s *Service) RecoverStale(ctx context.Context) (int64, error) {
 	return s.db.RecoverStaleIngestionJobs(ctx)
 }

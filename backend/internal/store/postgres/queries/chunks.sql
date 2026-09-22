@@ -19,3 +19,8 @@ WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
 -- name: DeleteChunksByDocument :exec
 DELETE FROM chunks
 WHERE org_id = $1 AND document_id = $2;
+
+-- name: MarkChunksIndexedByDocument :execrows
+UPDATE chunks
+SET indexed_at = now()
+WHERE org_id = $1 AND document_id = $2 AND indexed_at IS NULL;

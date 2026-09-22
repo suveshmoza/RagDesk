@@ -20,6 +20,7 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeadLetterIngestionJob(ctx context.Context, arg DeadLetterIngestionJobParams) (int64, error)
 	DeleteChunksByDocument(ctx context.Context, arg DeleteChunksByDocumentParams) error
+	DeleteDocument(ctx context.Context, arg DeleteDocumentParams) (int64, error)
 	DeleteSession(ctx context.Context, id uuid.UUID) error
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	EnqueueIngestionJob(ctx context.Context, arg EnqueueIngestionJobParams) (IngestionJob, error)
@@ -38,6 +39,7 @@ type Querier interface {
 	ListChunksByDocument(ctx context.Context, arg ListChunksByDocumentParams) ([]Chunk, error)
 	ListDocumentsByOrg(ctx context.Context, orgID uuid.UUID) ([]Document, error)
 	ListDocumentsFiltered(ctx context.Context, arg ListDocumentsFilteredParams) ([]Document, error)
+	MarkChunksIndexedByDocument(ctx context.Context, arg MarkChunksIndexedByDocumentParams) (int64, error)
 	RecoverStaleIngestionJobs(ctx context.Context) (int64, error)
 	RenewLease(ctx context.Context, arg RenewLeaseParams) (int64, error)
 	UpdateDocumentStatus(ctx context.Context, arg UpdateDocumentStatusParams) (int64, error)

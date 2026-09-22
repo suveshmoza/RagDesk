@@ -1,4 +1,5 @@
-package providers
+// Package compat checks embedding/vector provider configuration consistency.
+package compat
 
 import (
 	"context"
@@ -6,6 +7,7 @@ import (
 
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
+	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
 )
 
@@ -27,18 +29,18 @@ func ExpectedEmbeddingDimension(cfg config.Config) int {
 // When cfg.ReadyRequireProviders is true, also probes vec.Health and a single embed("ping").
 func CheckCompatibility(ctx context.Context, cfg config.Config, emb embedding.Client, vec vector.Store) error {
 	if emb == nil {
-		return NewError(KindInvalidRequest, "embedding client is required")
+		return providers.NewError(providers.KindInvalidRequest, "embedding client is required")
 	}
 	info := emb.ModelInfo()
 	expected := ExpectedEmbeddingDimension(cfg)
 	if expected <= 0 {
-		return NewError(KindInvalidRequest, "embedding dimension is not configured")
+		return providers.NewError(providers.KindInvalidRequest, "embedding dimension is not configured")
 	}
 	if info.Dimensions != expected {
-		return NewError(KindInvalidRequest, fmt.Sprintf("embedding dimensions %d != configured %d", info.Dimensions, expected))
+		return providers.NewError(providers.KindInvalidRequest, fmt.Sprintf("embedding dimensions %d != configured %d", info.Dimensions, expected))
 	}
 	if cfg.VectorProvider == config.VectorPGVector && expected != pgvectorRequiredDim {
-		return NewError(KindInvalidRequest, "pgvector requires embedding dimension 768")
+		return providers.NewError(providers.KindInvalidRequest, "pgvector requires embedding dimension 768")
 	}
 	if !cfg.ReadyRequireProviders {
 		return nil

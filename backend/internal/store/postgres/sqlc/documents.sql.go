@@ -63,6 +63,24 @@ func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) 
 	return i, err
 }
 
+const deleteDocument = `-- name: DeleteDocument :execrows
+DELETE FROM documents
+WHERE org_id = $1 AND id = $2
+`
+
+type DeleteDocumentParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) DeleteDocument(ctx context.Context, arg DeleteDocumentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDocument, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getDocument = `-- name: GetDocument :one
 SELECT id, org_id, source_type, source_uri, title, raw_content, content_hash, status, version, metadata, created_at, updated_at FROM documents WHERE org_id = $1 AND id = $2
 `

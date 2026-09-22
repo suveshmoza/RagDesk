@@ -16,6 +16,10 @@ UPDATE documents
 SET status = $3, updated_at = now()
 WHERE org_id = $1 AND id = $2;
 
+-- name: DeleteDocument :execrows
+DELETE FROM documents
+WHERE org_id = $1 AND id = $2;
+
 -- name: ListDocumentsByOrg :many
 SELECT * FROM documents
 WHERE org_id = $1

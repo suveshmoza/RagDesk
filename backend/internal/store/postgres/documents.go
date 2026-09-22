@@ -53,6 +53,20 @@ func (s *Store) UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, s
 	return nil
 }
 
+func (s *Store) DeleteDocument(ctx context.Context, orgID, id uuid.UUID) error {
+	n, err := s.q.DeleteDocument(ctx, sqlc.DeleteDocumentParams{
+		OrgID: orgID,
+		ID:    id,
+	})
+	if err != nil {
+		return store.MapError(err)
+	}
+	if n == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) ListDocumentsByOrg(ctx context.Context, orgID uuid.UUID) ([]Document, error) {
 	return mapped(s.q.ListDocumentsByOrg(ctx, orgID))
 }

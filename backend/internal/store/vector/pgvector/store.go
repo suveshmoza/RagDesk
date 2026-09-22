@@ -24,9 +24,9 @@ type Options struct {
 // Store persists embeddings in chunk_embeddings_pgvector.
 // Record.ID must equal Metadata.ChunkID (chunk UUID).
 type Store struct {
-	pool   *pgxpool.Pool
-	dim    int
-	model  string
+	pool  *pgxpool.Pool
+	dim   int
+	model string
 }
 
 func New(pool *pgxpool.Pool, opts Options) (*Store, error) {

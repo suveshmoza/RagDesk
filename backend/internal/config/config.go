@@ -53,6 +53,12 @@ type Config struct {
 	MaxUploadBytes   int64
 	MaxQuestionChars int
 	WorkerID         string
+
+	ChunkerVersion         string
+	ChunkTargetTokens      int
+	ChunkMaxTokens         int
+	ChunkOverlapTokens     int
+	IngestEmbedConcurrency int
 }
 
 // BootstrapConfig holds one-time admin bootstrap settings from the environment.
@@ -102,6 +108,12 @@ func Load() (Config, error) {
 		MaxUploadBytes:     int64(getenvInt("MAX_UPLOAD_BYTES", 2*1024*1024)),
 		MaxQuestionChars:   getenvInt("MAX_QUESTION_CHARS", 4000),
 		WorkerID:           getenv("WORKER_ID", ""),
+
+		ChunkerVersion:         getenv("CHUNKER_VERSION", "heading-v1"),
+		ChunkTargetTokens:      getenvInt("CHUNK_TARGET_TOKENS", 512),
+		ChunkMaxTokens:         getenvInt("CHUNK_MAX_TOKENS", 768),
+		ChunkOverlapTokens:     getenvInt("CHUNK_OVERLAP_TOKENS", 50),
+		IngestEmbedConcurrency: getenvInt("INGEST_EMBED_CONCURRENCY", 2),
 	}
 
 	if v := os.Getenv("SHUTDOWN_TIMEOUT_SEC"); v != "" {
@@ -198,6 +210,21 @@ func (c Config) Validate() error {
 	}
 	if c.MaxQuestionChars <= 0 {
 		return fmt.Errorf("MAX_QUESTION_CHARS must be positive")
+	}
+	if c.ChunkTargetTokens <= 0 {
+		return fmt.Errorf("CHUNK_TARGET_TOKENS must be positive")
+	}
+	if c.ChunkMaxTokens <= 0 {
+		return fmt.Errorf("CHUNK_MAX_TOKENS must be positive")
+	}
+	if c.ChunkOverlapTokens < 0 {
+		return fmt.Errorf("CHUNK_OVERLAP_TOKENS must be >= 0")
+	}
+	if c.IngestEmbedConcurrency <= 0 {
+		return fmt.Errorf("INGEST_EMBED_CONCURRENCY must be positive")
+	}
+	if strings.TrimSpace(c.ChunkerVersion) == "" {
+		return fmt.Errorf("CHUNKER_VERSION must not be empty")
 	}
 
 	if strings.TrimSpace(c.SessionSecret) == "" {
@@ -323,6 +350,11 @@ func (c Config) Redacted() map[string]any {
 		"max_upload_bytes":    c.MaxUploadBytes,
 		"max_question_chars":  c.MaxQuestionChars,
 		"worker_id_set":       strings.TrimSpace(c.WorkerID) != "",
+		"chunker_version":     c.ChunkerVersion,
+		"chunk_target_tokens": c.ChunkTargetTokens,
+		"chunk_max_tokens":    c.ChunkMaxTokens,
+		"chunk_overlap_tokens": c.ChunkOverlapTokens,
+		"ingest_embed_concurrency": c.IngestEmbedConcurrency,
 	}
 }
 

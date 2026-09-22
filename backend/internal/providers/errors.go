@@ -59,7 +59,8 @@ func KindOf(err error) Kind {
 		return KindUnknown
 	}
 
-	if providerErr, ok := errors.AsType[*Error](err); ok {
+	var providerErr *Error
+	if errors.As(err, &providerErr) {
 		return providerErr.Kind
 	}
 

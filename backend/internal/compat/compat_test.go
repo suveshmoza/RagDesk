@@ -1,10 +1,11 @@
-package providers_test
+package compat_test
 
 import (
 	"context"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/compat"
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
@@ -41,11 +42,11 @@ func (s stubVector) Query(context.Context, vector.QueryRequest) ([]vector.QueryH
 	return nil, nil
 }
 func (s stubVector) Delete(context.Context, uuid.UUID, []uuid.UUID) error { return nil }
-func (s stubVector) Health(context.Context) error                        { return s.health }
+func (s stubVector) Health(context.Context) error                         { return s.health }
 
 func TestCheckCompatibilityOK(t *testing.T) {
 	cfg := config.Config{VectorProvider: config.VectorPGVector, EmbeddingDimension: 768}
-	err := providers.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 768}, stubVector{})
+	err := compat.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 768}, stubVector{})
 	if err != nil {
 		t.Fatalf("CheckCompatibility: %v", err)
 	}
@@ -53,10 +54,10 @@ func TestCheckCompatibilityOK(t *testing.T) {
 
 func TestCheckCompatibilityDefaultDimForPGVector(t *testing.T) {
 	cfg := config.Config{VectorProvider: config.VectorPGVector, EmbeddingDimension: 0}
-	if got := providers.ExpectedEmbeddingDimension(cfg); got != 768 {
+	if got := compat.ExpectedEmbeddingDimension(cfg); got != 768 {
 		t.Fatalf("ExpectedEmbeddingDimension = %d", got)
 	}
-	err := providers.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 768}, nil)
+	err := compat.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 768}, nil)
 	if err != nil {
 		t.Fatalf("CheckCompatibility: %v", err)
 	}
@@ -64,7 +65,7 @@ func TestCheckCompatibilityDefaultDimForPGVector(t *testing.T) {
 
 func TestCheckCompatibilityDimMismatch(t *testing.T) {
 	cfg := config.Config{VectorProvider: config.VectorPGVector, EmbeddingDimension: 768}
-	err := providers.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 384}, nil)
+	err := compat.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 384}, nil)
 	if providers.KindOf(err) != providers.KindInvalidRequest {
 		t.Fatalf("kind = %v err=%v", providers.KindOf(err), err)
 	}
@@ -72,7 +73,7 @@ func TestCheckCompatibilityDimMismatch(t *testing.T) {
 
 func TestCheckCompatibilityRejectsNon768PGVector(t *testing.T) {
 	cfg := config.Config{VectorProvider: config.VectorPGVector, EmbeddingDimension: 1536}
-	err := providers.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 1536}, nil)
+	err := compat.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 1536}, nil)
 	if providers.KindOf(err) != providers.KindInvalidRequest {
 		t.Fatalf("kind = %v err=%v", providers.KindOf(err), err)
 	}
@@ -85,7 +86,7 @@ func TestCheckCompatibilityReadyRequireProviders(t *testing.T) {
 		ReadyRequireProviders: true,
 	}
 	healthErr := providers.NewError(providers.KindUnavailable, "down")
-	err := providers.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 768}, stubVector{health: healthErr})
+	err := compat.CheckCompatibility(context.Background(), cfg, stubEmbed{dim: 768}, stubVector{health: healthErr})
 	if providers.KindOf(err) != providers.KindUnavailable {
 		t.Fatalf("kind = %v err=%v", providers.KindOf(err), err)
 	}

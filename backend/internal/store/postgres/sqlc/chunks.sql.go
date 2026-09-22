@@ -131,3 +131,22 @@ func (q *Queries) ListChunksByDocument(ctx context.Context, arg ListChunksByDocu
 	}
 	return items, nil
 }
+
+const markChunksIndexedByDocument = `-- name: MarkChunksIndexedByDocument :execrows
+UPDATE chunks
+SET indexed_at = now()
+WHERE org_id = $1 AND document_id = $2 AND indexed_at IS NULL
+`
+
+type MarkChunksIndexedByDocumentParams struct {
+	OrgID      uuid.UUID
+	DocumentID uuid.UUID
+}
+
+func (q *Queries) MarkChunksIndexedByDocument(ctx context.Context, arg MarkChunksIndexedByDocumentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markChunksIndexedByDocument, arg.OrgID, arg.DocumentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}

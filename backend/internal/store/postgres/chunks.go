@@ -43,3 +43,14 @@ func (s *Store) DeleteChunksByDocument(ctx context.Context, orgID, documentID uu
 	}
 	return nil
 }
+
+func (s *Store) MarkChunksIndexedByDocument(ctx context.Context, orgID, documentID uuid.UUID) error {
+	_, err := s.q.MarkChunksIndexedByDocument(ctx, sqlc.MarkChunksIndexedByDocumentParams{
+		OrgID:      orgID,
+		DocumentID: documentID,
+	})
+	if err != nil {
+		return store.MapError(err)
+	}
+	return nil
+}

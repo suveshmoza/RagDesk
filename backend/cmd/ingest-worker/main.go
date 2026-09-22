@@ -9,10 +9,13 @@ import (
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
+	"github.com/suveshmoza/ragdesk/backend/internal/wiring"
 )
 
 const (
@@ -20,6 +23,7 @@ const (
 	idlePoll     = 2 * time.Second
 	staleEvery   = 30 * time.Second
 	claimTimeout = 15 * time.Second
+	jobTimeout   = 10 * time.Minute
 )
 
 func main() {
@@ -45,7 +49,39 @@ func main() {
 	}
 	defer pool.Close()
 
-	svc := jobs.NewService(postgres.NewStore(pool))
+	db := postgres.NewStore(pool)
+	svc := jobs.NewService(db)
+
+	emb, err := wiring.NewEmbeddingClient(cfg)
+	if err != nil {
+		log.Error("embedding client", "err", err)
+		os.Exit(1)
+	}
+	vec, err := wiring.NewVectorStore(cfg, pool)
+	if err != nil {
+		log.Error("vector store", "err", err)
+		os.Exit(1)
+	}
+
+	pipe, err := ingestion.NewPipeline(ingestion.Config{
+		DB:     db,
+		Jobs:   svc,
+		Embed:  emb,
+		Vector: vec,
+		Chunk: ingestion.ChunkConfig{
+			Version:       cfg.ChunkerVersion,
+			TargetTokens:  cfg.ChunkTargetTokens,
+			MaxTokens:     cfg.ChunkMaxTokens,
+			OverlapTokens: cfg.ChunkOverlapTokens,
+		},
+		EmbedConcurrency: cfg.IngestEmbedConcurrency,
+		Lease:            claimLease,
+		Log:              log,
+	})
+	if err != nil {
+		log.Error("pipeline", "err", err)
+		os.Exit(1)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -58,8 +94,8 @@ func main() {
 		cancel()
 	}()
 
-	log.Info("worker loop running; ingest pipeline lands in a later phase")
-	runLoop(ctx, log, svc, workerID)
+	log.Info("worker loop running")
+	runLoop(ctx, log, svc, pipe, workerID)
 	log.Info("shutdown complete")
 }
 
@@ -68,7 +104,7 @@ type logger interface {
 	Error(msg string, args ...any)
 }
 
-func runLoop(ctx context.Context, log logger, svc *jobs.Service, workerID string) {
+func runLoop(ctx context.Context, log logger, svc *jobs.Service, pipe *ingestion.Pipeline, workerID string) {
 	lastStale := time.Time{}
 
 	for {
@@ -103,14 +139,44 @@ func runLoop(ctx context.Context, log logger, svc *jobs.Service, workerID string
 			continue
 		}
 
-		log.Info("claimed job", "job_id", job.ID, "org_id", job.OrgID, "operation", job.Operation)
+		log.Info("claimed job", "job_id", job.ID, "org_id", job.OrgID, "document_id", job.DocumentID, "operation", job.Operation)
+
+		jobCtx, jobCancel := context.WithTimeout(ctx, jobTimeout)
+		var procErr error
+		switch job.Operation {
+		case "index":
+			procErr = pipe.ProcessIndex(jobCtx, job, workerID)
+		case "delete":
+			procErr = pipe.ProcessDelete(jobCtx, job, workerID)
+		default:
+			procErr = providers.NewError(providers.KindInvalidRequest, "unknown job operation")
+		}
+		jobCancel()
+
+		if procErr != nil {
+			failCtx, failCancel := context.WithTimeout(context.Background(), claimTimeout)
+			var failErr error
+			if ingestion.IsPermanent(procErr) {
+				failErr = svc.FailPermanent(failCtx, job, workerID, procErr)
+			} else {
+				failErr = svc.Fail(failCtx, job, workerID, procErr)
+			}
+			failCancel()
+			if failErr != nil {
+				log.Error("fail job", "err", failErr, "job_id", job.ID, "proc_err", procErr.Error())
+			} else {
+				log.Error("job failed", "job_id", job.ID, "permanent", ingestion.IsPermanent(procErr), "err", procErr.Error())
+			}
+			continue
+		}
+
 		completeCtx, completeCancel := context.WithTimeout(ctx, claimTimeout)
 		err = svc.Complete(completeCtx, job.ID, workerID)
 		completeCancel()
 		if err != nil {
 			log.Error("complete job", "err", err, "job_id", job.ID)
 		} else {
-			log.Info("completed job (no ingest yet)", "job_id", job.ID)
+			log.Info("completed job", "job_id", job.ID, "operation", job.Operation)
 		}
 	}
 }
