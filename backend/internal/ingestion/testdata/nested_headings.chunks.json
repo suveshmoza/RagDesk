@@ -1,0 +1,30 @@
+[
+  {
+    "index": 0,
+    "heading_path": "Billing",
+    "content": "Intro text under billing.",
+    "token_count": 5,
+    "content_hash": "5a4a2b2a786723cf63e3e49d8fb42a995dd5cce2c95f3ca3a98039bd218064ae"
+  },
+  {
+    "index": 1,
+    "heading_path": "Billing \u003e Refunds",
+    "content": "Refund policy details here.",
+    "token_count": 5,
+    "content_hash": "3e695ed435c590bb1649a0353e80e1d3eab5d14550cbe8b55dcd1866acddf532"
+  },
+  {
+    "index": 2,
+    "heading_path": "Billing \u003e Refunds \u003e Partial",
+    "content": "Partial refund rules.",
+    "token_count": 4,
+    "content_hash": "eea346909e8d1410d24dec11438ae1c190c3f3b08881d3ae101ebdfaf4e6cafc"
+  },
+  {
+    "index": 3,
+    "heading_path": "Billing \u003e Invoices",
+    "content": "Invoice notes for customers.",
+    "token_count": 5,
+    "content_hash": "2cf3f6d064158b1c4d89b41c4c5894749d1c9e28397031a3cd515183d26f2b09"
+  }
+]

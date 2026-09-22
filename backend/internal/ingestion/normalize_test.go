@@ -27,3 +27,10 @@ func TestCanonicalForHashRejectsInvalidUTF8(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestCanonicalForHashRejectsEmpty(t *testing.T) {
+	_, err := ingestion.CanonicalForHash([]byte("\xEF\xBB\xBF\n\n  "))
+	if err != ingestion.ErrEmptyContent {
+		t.Fatalf("got %v", err)
+	}
+}

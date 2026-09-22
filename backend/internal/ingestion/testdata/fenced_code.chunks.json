@@ -1,0 +1,9 @@
+[
+  {
+    "index": 0,
+    "heading_path": "Examples",
+    "content": "Intro.\n\n```python\ndef hello():\n    print(\"hello\")\n    # blank lines inside fence intentionally:\n\n\n    return True\n```\n\nAfter the fence.",
+    "token_count": 33,
+    "content_hash": "fa4b3614b66a3c476192f5ee9d5af625314077167de06f6adf33549a4198da1a"
+  }
+]
