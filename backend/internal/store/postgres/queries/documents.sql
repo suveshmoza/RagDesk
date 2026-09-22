@@ -8,6 +8,9 @@ RETURNING *;
 -- name: GetDocument :one
 SELECT * FROM documents WHERE org_id = $1 AND id = $2;
 
+-- name: GetDocumentByContentHash :one
+SELECT * FROM documents WHERE org_id = $1 AND content_hash = $2;
+
 -- name: UpdateDocumentStatus :execrows
 UPDATE documents
 SET status = $3, updated_at = now()
@@ -17,3 +20,11 @@ WHERE org_id = $1 AND id = $2;
 SELECT * FROM documents
 WHERE org_id = $1
 ORDER BY created_at DESC;
+
+-- name: ListDocumentsFiltered :many
+SELECT * FROM documents
+WHERE org_id = sqlc.arg('org_id')
+  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (sqlc.narg('created_before')::timestamptz IS NULL OR created_at < sqlc.narg('created_before'))
+ORDER BY created_at DESC
+LIMIT sqlc.arg('lim');

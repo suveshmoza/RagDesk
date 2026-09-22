@@ -29,8 +29,6 @@ func handleGetDocument(db *postgres.Store) http.Handler {
 			return
 		}
 
-		// Org scope comes only from the authenticated session — never from
-		// query, header, or body (org_id client values are ignored).
 		doc, err := db.GetDocument(r.Context(), ac.OrgID, id)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
@@ -41,12 +39,12 @@ func handleGetDocument(db *postgres.Store) http.Handler {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{
-			"id":          doc.ID,
-			"org_id":      doc.OrgID,
-			"title":       doc.Title,
-			"source_type": doc.SourceType,
-			"status":      doc.Status,
-		})
+		includeContent := r.URL.Query().Get("include_content") == "1"
+		if includeContent && ac.Role != auth.RoleAdmin {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
+			return
+		}
+
+		writeJSON(w, http.StatusOK, publicDocument(doc, includeContent))
 	})
 }

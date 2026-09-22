@@ -24,16 +24,21 @@ type DBChecker func(ctx context.Context) error
 
 // NewMux builds the HTTP handler tree for the API process.
 func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres.Store) http.Handler {
-	limiter := newLoginLimiter(defaultLoginLimit, defaultLoginWindow)
+	loginLimiter := newLoginLimiter(defaultLoginLimit, defaultLoginWindow)
+	uploadLimiter := newLoginLimiter(defaultUploadLimit, defaultUploadWindow)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
 	mux.HandleFunc("GET /health/ready", handleReady(cfg, checkDB))
-	mux.Handle("POST /api/v1/auth/login", handleLogin(cfg, db, limiter))
+	mux.Handle("POST /api/v1/auth/login", handleLogin(cfg, db, loginLimiter))
 	mux.Handle("GET /api/v1/auth/me", Authenticate(db, RequireAuth(handleMe(cfg))))
 	mux.Handle("POST /api/v1/auth/logout", Authenticate(db, requireCSRFWhenAuthed(handleLogout(cfg, db))))
 	mux.Handle("GET /api/v1/admin/ping", Authenticate(db, RequireAuth(RequireRole(auth.RoleAdmin)(handleAdminPing()))))
 	mux.Handle("GET /api/v1/documents/{id}", Authenticate(db, RequireAuth(handleGetDocument(db))))
+	mux.Handle("POST /api/v1/admin/documents", adminMutatingStack(db, handleCreateDocument(cfg, db, uploadLimiter)))
+	mux.Handle("GET /api/v1/admin/documents", adminStack(db, handleListDocuments(db)))
+	mux.Handle("DELETE /api/v1/admin/documents/{id}", adminMutatingStack(db, handleDeleteDocument(db)))
+	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(db, handleRetryDocument(db)))
 	return requestIDMiddleware(log, mux)
 }
 

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createDocument = `-- name: CreateDocument :one
@@ -91,6 +92,35 @@ func (q *Queries) GetDocument(ctx context.Context, arg GetDocumentParams) (Docum
 	return i, err
 }
 
+const getDocumentByContentHash = `-- name: GetDocumentByContentHash :one
+SELECT id, org_id, source_type, source_uri, title, raw_content, content_hash, status, version, metadata, created_at, updated_at FROM documents WHERE org_id = $1 AND content_hash = $2
+`
+
+type GetDocumentByContentHashParams struct {
+	OrgID       uuid.UUID
+	ContentHash string
+}
+
+func (q *Queries) GetDocumentByContentHash(ctx context.Context, arg GetDocumentByContentHashParams) (Document, error) {
+	row := q.db.QueryRow(ctx, getDocumentByContentHash, arg.OrgID, arg.ContentHash)
+	var i Document
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.SourceType,
+		&i.SourceUri,
+		&i.Title,
+		&i.RawContent,
+		&i.ContentHash,
+		&i.Status,
+		&i.Version,
+		&i.Metadata,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listDocumentsByOrg = `-- name: ListDocumentsByOrg :many
 SELECT id, org_id, source_type, source_uri, title, raw_content, content_hash, status, version, metadata, created_at, updated_at FROM documents
 WHERE org_id = $1
@@ -99,6 +129,60 @@ ORDER BY created_at DESC
 
 func (q *Queries) ListDocumentsByOrg(ctx context.Context, orgID uuid.UUID) ([]Document, error) {
 	rows, err := q.db.Query(ctx, listDocumentsByOrg, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Document{}
+	for rows.Next() {
+		var i Document
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.SourceType,
+			&i.SourceUri,
+			&i.Title,
+			&i.RawContent,
+			&i.ContentHash,
+			&i.Status,
+			&i.Version,
+			&i.Metadata,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDocumentsFiltered = `-- name: ListDocumentsFiltered :many
+SELECT id, org_id, source_type, source_uri, title, raw_content, content_hash, status, version, metadata, created_at, updated_at FROM documents
+WHERE org_id = $1
+  AND ($2::text IS NULL OR status = $2)
+  AND ($3::timestamptz IS NULL OR created_at < $3)
+ORDER BY created_at DESC
+LIMIT $4
+`
+
+type ListDocumentsFilteredParams struct {
+	OrgID         uuid.UUID
+	Status        *string
+	CreatedBefore pgtype.Timestamptz
+	Lim           int32
+}
+
+func (q *Queries) ListDocumentsFiltered(ctx context.Context, arg ListDocumentsFilteredParams) ([]Document, error) {
+	rows, err := q.db.Query(ctx, listDocumentsFiltered,
+		arg.OrgID,
+		arg.Status,
+		arg.CreatedBefore,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

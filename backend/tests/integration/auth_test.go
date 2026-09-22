@@ -242,6 +242,7 @@ func newAuthMux(s *postgres.Store) http.Handler {
 		AppEnv:          "test",
 		LogLevel:        "info",
 		ShutdownTimeout: time.Second,
+		MaxUploadBytes:  2 * 1024 * 1024,
 	}
 	return httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, s)
 }

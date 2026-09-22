@@ -3,8 +3,10 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres/sqlc"
 )
@@ -29,6 +31,13 @@ func (s *Store) GetDocument(ctx context.Context, orgID, id uuid.UUID) (Document,
 	}))
 }
 
+func (s *Store) GetDocumentByContentHash(ctx context.Context, orgID uuid.UUID, contentHash string) (Document, error) {
+	return mapped(s.q.GetDocumentByContentHash(ctx, sqlc.GetDocumentByContentHashParams{
+		OrgID:       orgID,
+		ContentHash: contentHash,
+	}))
+}
+
 func (s *Store) UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, status string) error {
 	n, err := s.q.UpdateDocumentStatus(ctx, sqlc.UpdateDocumentStatusParams{
 		OrgID:  orgID,
@@ -46,4 +55,20 @@ func (s *Store) UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, s
 
 func (s *Store) ListDocumentsByOrg(ctx context.Context, orgID uuid.UUID) ([]Document, error) {
 	return mapped(s.q.ListDocumentsByOrg(ctx, orgID))
+}
+
+// ListDocumentsFiltered lists documents newest-first with optional status and created_before cursor.
+func (s *Store) ListDocumentsFiltered(ctx context.Context, orgID uuid.UUID, status *string, createdBefore *time.Time, limit int32) ([]Document, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	arg := sqlc.ListDocumentsFilteredParams{
+		OrgID:  orgID,
+		Status: status,
+		Lim:    limit,
+	}
+	if createdBefore != nil {
+		arg.CreatedBefore = pgtype.Timestamptz{Time: createdBefore.UTC(), Valid: true}
+	}
+	return mapped(s.q.ListDocumentsFiltered(ctx, arg))
 }

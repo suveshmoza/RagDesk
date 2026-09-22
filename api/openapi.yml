@@ -1,0 +1,278 @@
+openapi: 3.0.3
+info:
+  title: RagDesk API
+  version: 0.6.1
+  description: Phase 6.1 document ingestion endpoints (cookie session auth).
+servers:
+  - url: http://localhost:8080
+security:
+  - cookieAuth: []
+paths:
+  /api/v1/admin/documents:
+    get:
+      summary: List documents (admin)
+      tags: [documents]
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [pending, indexing, ready, failed, deleting]
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - in: query
+          name: cursor
+          description: RFC3339Nano created_at cursor (exclusive upper bound)
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Document list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      summary: Upload a Markdown or plain text document (admin)
+      tags: [documents]
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                title:
+                  type: string
+      responses:
+        "202":
+          description: Accepted for indexing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentAccepted"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          description: Payload too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: Unsupported media type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/admin/documents/{id}:
+    delete:
+      summary: Soft-delete document asynchronously (admin)
+      tags: [documents]
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/DocumentID"
+      responses:
+        "202":
+          description: Delete job accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [document_id]
+                properties:
+                  document_id:
+                    type: string
+                    format: uuid
+                  job_id:
+                    type: string
+                    format: uuid
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/documents/{id}/retry:
+    post:
+      summary: Re-enqueue indexing for a failed document (admin)
+      tags: [documents]
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/DocumentID"
+      responses:
+        "202":
+          description: Retry accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentAccepted"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/documents/{id}:
+    get:
+      summary: Get a document in the caller's organization
+      tags: [documents]
+      parameters:
+        - $ref: "#/components/parameters/DocumentID"
+        - in: query
+          name: include_content
+          description: When "1", include raw_content (admin only)
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: Document metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: ragdesk_session
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  parameters:
+    DocumentID:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        document_id:
+          type: string
+          format: uuid
+    Document:
+      type: object
+      required: [id, org_id, title, source_type, status, version, content_hash, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        org_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        source_type:
+          type: string
+        status:
+          type: string
+        version:
+          type: integer
+        content_hash:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        raw_content:
+          type: string
+    DocumentList:
+      type: object
+      required: [documents]
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+        next_cursor:
+          type: string
+    DocumentAccepted:
+      type: object
+      required: [document_id, job_id, status]
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: Conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: Rate limited
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
