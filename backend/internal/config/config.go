@@ -69,6 +69,11 @@ type Config struct {
 	RetrievalMaxContextChunks   int
 	RetrievalContextTokenBudget int
 	RetrievalMinVectorScore     float64
+
+	PromptVersion            string
+	AnswerabilityMinCoverage float64
+	AnswerabilityMinTopScore float64
+	GenerationMaxTokens      int
 }
 
 // BootstrapConfig holds one-time admin bootstrap settings from the environment.
@@ -133,6 +138,11 @@ func Load() (Config, error) {
 		RetrievalMaxContextChunks:   getenvInt("RETRIEVAL_MAX_CONTEXT_CHUNKS", 6),
 		RetrievalContextTokenBudget: getenvInt("RETRIEVAL_CONTEXT_TOKEN_BUDGET", 3000),
 		RetrievalMinVectorScore:     getenvFloat("RETRIEVAL_MIN_VECTOR_SCORE", 0),
+
+		PromptVersion:            getenv("PROMPT_VERSION", "grounded-v1"),
+		AnswerabilityMinCoverage: getenvFloat("ANSWERABILITY_MIN_COVERAGE", 0.15),
+		AnswerabilityMinTopScore: getenvFloat("ANSWERABILITY_MIN_TOP_SCORE", 0.25),
+		GenerationMaxTokens:      getenvInt("GENERATION_MAX_TOKENS", 1024),
 	}
 
 	if v := os.Getenv("SHUTDOWN_TIMEOUT_SEC"); v != "" {
@@ -265,6 +275,18 @@ func (c Config) Validate() error {
 	}
 	if c.RetrievalMinVectorScore < 0 {
 		return fmt.Errorf("RETRIEVAL_MIN_VECTOR_SCORE must be >= 0")
+	}
+	if strings.TrimSpace(c.PromptVersion) == "" {
+		return fmt.Errorf("PROMPT_VERSION must not be empty")
+	}
+	if c.AnswerabilityMinCoverage < 0 || c.AnswerabilityMinCoverage > 1 {
+		return fmt.Errorf("ANSWERABILITY_MIN_COVERAGE must be between 0 and 1")
+	}
+	if c.AnswerabilityMinTopScore < 0 || c.AnswerabilityMinTopScore > 1 {
+		return fmt.Errorf("ANSWERABILITY_MIN_TOP_SCORE must be between 0 and 1")
+	}
+	if c.GenerationMaxTokens <= 0 {
+		return fmt.Errorf("GENERATION_MAX_TOKENS must be positive")
 	}
 	if strings.TrimSpace(c.ChunkerVersion) == "" {
 		return fmt.Errorf("CHUNKER_VERSION must not be empty")
@@ -407,6 +429,10 @@ func (c Config) Redacted() map[string]any {
 		"retrieval_max_context_chunks":   c.RetrievalMaxContextChunks,
 		"retrieval_context_token_budget": c.RetrievalContextTokenBudget,
 		"retrieval_min_vector_score":     c.RetrievalMinVectorScore,
+		"prompt_version":                 c.PromptVersion,
+		"answerability_min_coverage":     c.AnswerabilityMinCoverage,
+		"answerability_min_top_score":    c.AnswerabilityMinTopScore,
+		"generation_max_tokens":          c.GenerationMaxTokens,
 	}
 }
 
