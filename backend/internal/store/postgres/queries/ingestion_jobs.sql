@@ -83,3 +83,16 @@ WHERE status = 'running'
 UPDATE ingestion_jobs
 SET max_attempts = $2, updated_at = now()
 WHERE id = $1;
+
+-- name: GetLatestIngestionJobByDocument :one
+SELECT * FROM ingestion_jobs
+WHERE org_id = $1 AND document_id = $2
+ORDER BY created_at DESC
+LIMIT 1;
+
+-- name: CountActiveIngestionJobs :one
+SELECT count(*)::bigint FROM ingestion_jobs
+WHERE org_id = $1
+  AND document_id = $2
+  AND operation = $3
+  AND status IN ('queued', 'retrying', 'running');

@@ -32,3 +32,27 @@ WHERE org_id = sqlc.arg('org_id')
   AND (sqlc.narg('created_before')::timestamptz IS NULL OR created_at < sqlc.narg('created_before'))
 ORDER BY created_at DESC
 LIMIT sqlc.arg('lim');
+
+-- name: ListReadyDocumentsMissingChunks :many
+SELECT d.* FROM documents d
+WHERE d.status = 'ready'
+  AND NOT EXISTS (
+    SELECT 1 FROM chunks c
+    WHERE c.document_id = d.id AND c.org_id = d.org_id
+  )
+ORDER BY d.updated_at ASC
+LIMIT $1;
+
+-- name: ListStuckDeletingDocuments :many
+SELECT d.* FROM documents d
+WHERE d.status = 'deleting'
+  AND d.updated_at < sqlc.arg('updated_before')
+  AND NOT EXISTS (
+    SELECT 1 FROM ingestion_jobs j
+    WHERE j.document_id = d.id
+      AND j.org_id = d.org_id
+      AND j.operation = 'delete'
+      AND j.status IN ('queued', 'retrying', 'running')
+  )
+ORDER BY d.updated_at ASC
+LIMIT sqlc.arg('lim');

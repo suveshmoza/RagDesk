@@ -215,24 +215,38 @@ func handleDeleteDocument(db *postgres.Store) http.Handler {
 		}
 
 		var jobID uuid.UUID
-		var enqueued bool
 		err = db.InTx(r.Context(), func(tx *postgres.Store) error {
 			doc, err := tx.GetDocument(r.Context(), ac.OrgID, id)
 			if err != nil {
 				return err
 			}
+			svc := jobs.NewService(tx)
 			if doc.Status == "deleting" {
+				active, err := svc.CountActive(r.Context(), ac.OrgID, id, "delete")
+				if err != nil {
+					return err
+				}
+				if active > 0 {
+					if latest, err := svc.LatestForDocument(r.Context(), ac.OrgID, id); err == nil && latest.Operation == "delete" {
+						jobID = latest.ID
+					}
+					return nil
+				}
+				job, err := svc.Enqueue(r.Context(), ac.OrgID, id, "delete")
+				if err != nil {
+					return err
+				}
+				jobID = job.ID
 				return nil
 			}
 			if err := tx.UpdateDocumentStatus(r.Context(), ac.OrgID, id, "deleting"); err != nil {
 				return err
 			}
-			job, err := jobs.NewService(tx).Enqueue(r.Context(), ac.OrgID, id, "delete")
+			job, err := svc.Enqueue(r.Context(), ac.OrgID, id, "delete")
 			if err != nil {
 				return err
 			}
 			jobID = job.ID
-			enqueued = true
 			return nil
 		})
 		if err != nil {
@@ -244,7 +258,7 @@ func handleDeleteDocument(db *postgres.Store) http.Handler {
 			return
 		}
 		body := map[string]any{"document_id": id}
-		if enqueued {
+		if jobID != uuid.Nil {
 			body["job_id"] = jobID
 		}
 		writeJSON(w, http.StatusAccepted, body)
@@ -274,13 +288,26 @@ func handleRetryDocument(db *postgres.Store) http.Handler {
 			if err != nil {
 				return err
 			}
-			if doc.Status != "failed" {
+			if doc.Status == "deleting" {
+				return errRetryNotAllowed
+			}
+			svc := jobs.NewService(tx)
+			allowed := doc.Status == "failed"
+			if !allowed {
+				latest, err := svc.LatestForDocument(r.Context(), ac.OrgID, id)
+				if err == nil && latest.Status == jobs.StatusDead {
+					allowed = true
+				} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+			}
+			if !allowed {
 				return errRetryNotAllowed
 			}
 			if err := tx.UpdateDocumentStatus(r.Context(), ac.OrgID, id, "pending"); err != nil {
 				return err
 			}
-			job, err := jobs.NewService(tx).Enqueue(r.Context(), ac.OrgID, id, "index")
+			job, err := svc.Enqueue(r.Context(), ac.OrgID, id, "index")
 			if err != nil {
 				return err
 			}

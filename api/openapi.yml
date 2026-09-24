@@ -120,7 +120,7 @@ paths:
           $ref: "#/components/responses/NotFound"
   /api/v1/admin/documents/{id}/retry:
     post:
-      summary: Re-enqueue indexing for a failed document (admin)
+      summary: Re-enqueue indexing when document is failed or latest job is dead (admin)
       tags: [documents]
       security:
         - cookieAuth: []

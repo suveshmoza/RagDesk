@@ -21,7 +21,6 @@ import (
 const (
 	claimLease   = time.Minute
 	idlePoll     = 2 * time.Second
-	staleEvery   = 30 * time.Second
 	claimTimeout = 15 * time.Second
 	jobTimeout   = 10 * time.Minute
 )
@@ -83,6 +82,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	reconciler := ingestion.NewReconciler(ingestion.ReconcileConfig{
+		DB:                 db,
+		Jobs:               svc,
+		StuckDeletingAfter: cfg.ReconcileStuckDeletingAfter,
+		Log:                log,
+	})
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -95,7 +101,7 @@ func main() {
 	}()
 
 	log.Info("worker loop running")
-	runLoop(ctx, log, svc, pipe, workerID)
+	runLoop(ctx, log, svc, pipe, reconciler, workerID, cfg.ReconcileEvery)
 	log.Info("shutdown complete")
 }
 
@@ -104,23 +110,27 @@ type logger interface {
 	Error(msg string, args ...any)
 }
 
-func runLoop(ctx context.Context, log logger, svc *jobs.Service, pipe *ingestion.Pipeline, workerID string) {
-	lastStale := time.Time{}
+func runLoop(ctx context.Context, log logger, svc *jobs.Service, pipe *ingestion.Pipeline, reconciler *ingestion.Reconciler, workerID string, reconcileEvery time.Duration) {
+	lastReconcile := time.Time{}
 
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 
-		if time.Since(lastStale) >= staleEvery {
-			recoverCtx, recoverCancel := context.WithTimeout(ctx, claimTimeout)
-			n, err := svc.RecoverStale(recoverCtx)
-			recoverCancel()
-			lastStale = time.Now()
+		if time.Since(lastReconcile) >= reconcileEvery {
+			rctx, rcancel := context.WithTimeout(ctx, claimTimeout)
+			res, err := reconciler.Reconcile(rctx)
+			rcancel()
+			lastReconcile = time.Now()
 			if err != nil && !errors.Is(err, context.Canceled) {
-				log.Error("recover stale jobs", "err", err)
-			} else if n > 0 {
-				log.Info("recovered stale jobs", "count", n)
+				log.Error("reconcile", "err", err)
+			} else if res.StaleRecovered > 0 || res.ReadyMarkedFailed > 0 || res.DeleteRequeued > 0 {
+				log.Info("reconcile",
+					"stale_recovered", res.StaleRecovered,
+					"ready_marked_failed", res.ReadyMarkedFailed,
+					"delete_requeued", res.DeleteRequeued,
+				)
 			}
 		}
 

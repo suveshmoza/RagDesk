@@ -86,3 +86,20 @@ func (s *Store) ListDocumentsFiltered(ctx context.Context, orgID uuid.UUID, stat
 	}
 	return mapped(s.q.ListDocumentsFiltered(ctx, arg))
 }
+
+func (s *Store) ListReadyDocumentsMissingChunks(ctx context.Context, limit int32) ([]Document, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	return mapped(s.q.ListReadyDocumentsMissingChunks(ctx, limit))
+}
+
+func (s *Store) ListStuckDeletingDocuments(ctx context.Context, updatedBefore time.Time, limit int32) ([]Document, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	return mapped(s.q.ListStuckDeletingDocuments(ctx, sqlc.ListStuckDeletingDocumentsParams{
+		UpdatedBefore: updatedBefore.UTC(),
+		Lim:           limit,
+	}))
+}

@@ -84,6 +84,27 @@ func (q *Queries) CompleteIngestionJob(ctx context.Context, arg CompleteIngestio
 	return result.RowsAffected(), nil
 }
 
+const countActiveIngestionJobs = `-- name: CountActiveIngestionJobs :one
+SELECT count(*)::bigint FROM ingestion_jobs
+WHERE org_id = $1
+  AND document_id = $2
+  AND operation = $3
+  AND status IN ('queued', 'retrying', 'running')
+`
+
+type CountActiveIngestionJobsParams struct {
+	OrgID      uuid.UUID
+	DocumentID uuid.UUID
+	Operation  string
+}
+
+func (q *Queries) CountActiveIngestionJobs(ctx context.Context, arg CountActiveIngestionJobsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveIngestionJobs, arg.OrgID, arg.DocumentID, arg.Operation)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deadLetterIngestionJob = `-- name: DeadLetterIngestionJob :execrows
 UPDATE ingestion_jobs
 SET
@@ -189,6 +210,39 @@ type GetIngestionJobParams struct {
 
 func (q *Queries) GetIngestionJob(ctx context.Context, arg GetIngestionJobParams) (IngestionJob, error) {
 	row := q.db.QueryRow(ctx, getIngestionJob, arg.OrgID, arg.ID)
+	var i IngestionJob
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.DocumentID,
+		&i.Operation,
+		&i.Status,
+		&i.AttemptCount,
+		&i.MaxAttempts,
+		&i.AvailableAt,
+		&i.LeaseExpiresAt,
+		&i.LockedBy,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getLatestIngestionJobByDocument = `-- name: GetLatestIngestionJobByDocument :one
+SELECT id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at FROM ingestion_jobs
+WHERE org_id = $1 AND document_id = $2
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type GetLatestIngestionJobByDocumentParams struct {
+	OrgID      uuid.UUID
+	DocumentID uuid.UUID
+}
+
+func (q *Queries) GetLatestIngestionJobByDocument(ctx context.Context, arg GetLatestIngestionJobByDocumentParams) (IngestionJob, error) {
+	row := q.db.QueryRow(ctx, getLatestIngestionJobByDocument, arg.OrgID, arg.DocumentID)
 	var i IngestionJob
 	err := row.Scan(
 		&i.ID,

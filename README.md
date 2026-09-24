@@ -40,6 +40,8 @@ cd backend && go run ./cmd/api
 cd frontend && pnpm install && pnpm dev
 ```
 
+Document deletes are eventually consistent (`deleting` until the worker finishes). See planning docs `document-lifecycle.md` in the Work tree.
+
 ## License
 
 MIT — see [LICENSE](./LICENSE)

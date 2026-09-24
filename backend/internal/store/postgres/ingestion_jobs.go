@@ -79,6 +79,25 @@ func (s *Store) RecoverStaleIngestionJobs(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
+func (s *Store) GetLatestIngestionJobByDocument(ctx context.Context, orgID, documentID uuid.UUID) (IngestionJob, error) {
+	return mapped(s.q.GetLatestIngestionJobByDocument(ctx, sqlc.GetLatestIngestionJobByDocumentParams{
+		OrgID:      orgID,
+		DocumentID: documentID,
+	}))
+}
+
+func (s *Store) CountActiveIngestionJobs(ctx context.Context, orgID, documentID uuid.UUID, operation string) (int64, error) {
+	n, err := s.q.CountActiveIngestionJobs(ctx, sqlc.CountActiveIngestionJobsParams{
+		OrgID:      orgID,
+		DocumentID: documentID,
+		Operation:  operation,
+	})
+	if err != nil {
+		return 0, store.MapError(err)
+	}
+	return n, nil
+}
+
 func (s *Store) ClearIngestionJobs(ctx context.Context) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM ingestion_jobs`)
 	return store.MapError(err)

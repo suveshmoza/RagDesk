@@ -59,6 +59,8 @@ type Config struct {
 	ChunkMaxTokens         int
 	ChunkOverlapTokens     int
 	IngestEmbedConcurrency int
+	ReconcileEvery             time.Duration
+	ReconcileStuckDeletingAfter time.Duration
 }
 
 // BootstrapConfig holds one-time admin bootstrap settings from the environment.
@@ -114,6 +116,8 @@ func Load() (Config, error) {
 		ChunkMaxTokens:         getenvInt("CHUNK_MAX_TOKENS", 768),
 		ChunkOverlapTokens:     getenvInt("CHUNK_OVERLAP_TOKENS", 50),
 		IngestEmbedConcurrency: getenvInt("INGEST_EMBED_CONCURRENCY", 2),
+		ReconcileEvery:              time.Duration(getenvInt("RECONCILE_EVERY_SEC", 30)) * time.Second,
+		ReconcileStuckDeletingAfter: time.Duration(getenvInt("RECONCILE_STUCK_DELETING_MIN", 10)) * time.Minute,
 	}
 
 	if v := os.Getenv("SHUTDOWN_TIMEOUT_SEC"); v != "" {
@@ -222,6 +226,12 @@ func (c Config) Validate() error {
 	}
 	if c.IngestEmbedConcurrency <= 0 {
 		return fmt.Errorf("INGEST_EMBED_CONCURRENCY must be positive")
+	}
+	if c.ReconcileEvery <= 0 {
+		return fmt.Errorf("RECONCILE_EVERY_SEC must be positive")
+	}
+	if c.ReconcileStuckDeletingAfter <= 0 {
+		return fmt.Errorf("RECONCILE_STUCK_DELETING_MIN must be positive")
 	}
 	if strings.TrimSpace(c.ChunkerVersion) == "" {
 		return fmt.Errorf("CHUNKER_VERSION must not be empty")
@@ -355,6 +365,8 @@ func (c Config) Redacted() map[string]any {
 		"chunk_max_tokens":    c.ChunkMaxTokens,
 		"chunk_overlap_tokens": c.ChunkOverlapTokens,
 		"ingest_embed_concurrency": c.IngestEmbedConcurrency,
+		"reconcile_every":              c.ReconcileEvery.String(),
+		"reconcile_stuck_deleting_after": c.ReconcileStuckDeletingAfter.String(),
 	}
 }
 

@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -201,6 +202,103 @@ func (q *Queries) ListDocumentsFiltered(ctx context.Context, arg ListDocumentsFi
 		arg.CreatedBefore,
 		arg.Lim,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Document{}
+	for rows.Next() {
+		var i Document
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.SourceType,
+			&i.SourceUri,
+			&i.Title,
+			&i.RawContent,
+			&i.ContentHash,
+			&i.Status,
+			&i.Version,
+			&i.Metadata,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadyDocumentsMissingChunks = `-- name: ListReadyDocumentsMissingChunks :many
+SELECT d.id, d.org_id, d.source_type, d.source_uri, d.title, d.raw_content, d.content_hash, d.status, d.version, d.metadata, d.created_at, d.updated_at FROM documents d
+WHERE d.status = 'ready'
+  AND NOT EXISTS (
+    SELECT 1 FROM chunks c
+    WHERE c.document_id = d.id AND c.org_id = d.org_id
+  )
+ORDER BY d.updated_at ASC
+LIMIT $1
+`
+
+func (q *Queries) ListReadyDocumentsMissingChunks(ctx context.Context, limit int32) ([]Document, error) {
+	rows, err := q.db.Query(ctx, listReadyDocumentsMissingChunks, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Document{}
+	for rows.Next() {
+		var i Document
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.SourceType,
+			&i.SourceUri,
+			&i.Title,
+			&i.RawContent,
+			&i.ContentHash,
+			&i.Status,
+			&i.Version,
+			&i.Metadata,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStuckDeletingDocuments = `-- name: ListStuckDeletingDocuments :many
+SELECT d.id, d.org_id, d.source_type, d.source_uri, d.title, d.raw_content, d.content_hash, d.status, d.version, d.metadata, d.created_at, d.updated_at FROM documents d
+WHERE d.status = 'deleting'
+  AND d.updated_at < $1
+  AND NOT EXISTS (
+    SELECT 1 FROM ingestion_jobs j
+    WHERE j.document_id = d.id
+      AND j.org_id = d.org_id
+      AND j.operation = 'delete'
+      AND j.status IN ('queued', 'retrying', 'running')
+  )
+ORDER BY d.updated_at ASC
+LIMIT $2
+`
+
+type ListStuckDeletingDocumentsParams struct {
+	UpdatedBefore time.Time
+	Lim           int32
+}
+
+func (q *Queries) ListStuckDeletingDocuments(ctx context.Context, arg ListStuckDeletingDocumentsParams) ([]Document, error) {
+	rows, err := q.db.Query(ctx, listStuckDeletingDocuments, arg.UpdatedBefore, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

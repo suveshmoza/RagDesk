@@ -67,6 +67,19 @@ func (s *Service) RecoverStale(ctx context.Context) (int64, error) {
 	return s.db.RecoverStaleIngestionJobs(ctx)
 }
 
+func (s *Service) LatestForDocument(ctx context.Context, orgID, documentID uuid.UUID) (*Job, error) {
+	row, err := s.db.GetLatestIngestionJobByDocument(ctx, orgID, documentID)
+	if err != nil {
+		return nil, err
+	}
+	job := jobFromRow(row)
+	return &job, nil
+}
+
+func (s *Service) CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation string) (int64, error) {
+	return s.db.CountActiveIngestionJobs(ctx, orgID, documentID, operation)
+}
+
 func jobFromRow(row postgres.IngestionJob) Job {
 	return Job{
 		ID:             row.ID,
