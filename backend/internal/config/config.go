@@ -66,6 +66,9 @@ type Config struct {
 	RetrievalTopK               int
 	RetrievalHybridRerank       bool
 	RetrievalHybridVectorWeight float64
+	RetrievalMaxContextChunks   int
+	RetrievalContextTokenBudget int
+	RetrievalMinVectorScore     float64
 }
 
 // BootstrapConfig holds one-time admin bootstrap settings from the environment.
@@ -127,6 +130,9 @@ func Load() (Config, error) {
 		RetrievalTopK:               getenvInt("RETRIEVAL_TOP_K", 8),
 		RetrievalHybridRerank:       getenvBool("RETRIEVAL_HYBRID_RERANK", false),
 		RetrievalHybridVectorWeight: getenvFloat("RETRIEVAL_HYBRID_VECTOR_WEIGHT", 0.7),
+		RetrievalMaxContextChunks:   getenvInt("RETRIEVAL_MAX_CONTEXT_CHUNKS", 6),
+		RetrievalContextTokenBudget: getenvInt("RETRIEVAL_CONTEXT_TOKEN_BUDGET", 3000),
+		RetrievalMinVectorScore:     getenvFloat("RETRIEVAL_MIN_VECTOR_SCORE", 0),
 	}
 
 	if v := os.Getenv("SHUTDOWN_TIMEOUT_SEC"); v != "" {
@@ -250,6 +256,15 @@ func (c Config) Validate() error {
 	}
 	if c.RetrievalHybridVectorWeight < 0 || c.RetrievalHybridVectorWeight > 1 {
 		return fmt.Errorf("RETRIEVAL_HYBRID_VECTOR_WEIGHT must be between 0 and 1")
+	}
+	if c.RetrievalMaxContextChunks <= 0 {
+		return fmt.Errorf("RETRIEVAL_MAX_CONTEXT_CHUNKS must be positive")
+	}
+	if c.RetrievalContextTokenBudget <= 0 {
+		return fmt.Errorf("RETRIEVAL_CONTEXT_TOKEN_BUDGET must be positive")
+	}
+	if c.RetrievalMinVectorScore < 0 {
+		return fmt.Errorf("RETRIEVAL_MIN_VECTOR_SCORE must be >= 0")
 	}
 	if strings.TrimSpace(c.ChunkerVersion) == "" {
 		return fmt.Errorf("CHUNKER_VERSION must not be empty")
@@ -389,6 +404,9 @@ func (c Config) Redacted() map[string]any {
 		"retrieval_top_k":                c.RetrievalTopK,
 		"retrieval_hybrid_rerank":        c.RetrievalHybridRerank,
 		"retrieval_hybrid_vector_weight": c.RetrievalHybridVectorWeight,
+		"retrieval_max_context_chunks":   c.RetrievalMaxContextChunks,
+		"retrieval_context_token_budget": c.RetrievalContextTokenBudget,
+		"retrieval_min_vector_score":     c.RetrievalMinVectorScore,
 	}
 }
 
