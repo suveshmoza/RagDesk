@@ -42,6 +42,11 @@ cd frontend && pnpm install && pnpm dev
 
 Document deletes are eventually consistent (`deleting` until the worker finishes). See planning docs `document-lifecycle.md` in the Work tree.
 
+```bash
+make migrate && make bootstrap && make seed   # enqueue sample docs (idempotent)
+# ensure worker is running so seed documents reach ready
+```
+
 ## License
 
 MIT — see [LICENSE](./LICENSE)

@@ -17,7 +17,7 @@ setup: ## Create .env if missing, start core stack, wait for readiness
 	$(COMPOSE) up -d --build postgres api worker frontend
 	@$(MAKE) wait-api
 	@$(MAKE) wait-frontend
-	@echo "setup complete. run make migrate; seed lands later. DB is reachable."
+	@echo "setup complete. run make migrate && make bootstrap && make seed. DB is reachable."
 
 up: ## Start core services
 	$(COMPOSE) up -d --build postgres api worker frontend
@@ -60,8 +60,10 @@ run-migrate:
 	export MIGRATIONS_DIR=$$dir; \
 	cd backend && go run ./cmd/migrate $${CMD}
 
-seed: ## Load sample data (stub until seed lands)
-	@echo "Seed data loader lands in a later phase. Place files under seed-data/."
+seed: ## Load sample Markdown into SEED_ORG_SLUG (idempotent; enqueue only)
+	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	export SEED_DATA_DIR="$${SEED_DATA_DIR:-$(CURDIR)/seed-data}"; \
+	cd backend && go run ./cmd/seed
 
 bootstrap: ## Create first org and admin (one-time; requires BOOTSTRAP_* in .env)
 	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
