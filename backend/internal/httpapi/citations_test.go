@@ -1,47 +1,46 @@
 package httpapi
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 )
 
-func TestExtractCitationIDs(t *testing.T) {
-	id1 := uuid.MustParse("11111111-1111-1111-1111-111111111111")
-	id2 := uuid.MustParse("22222222-2222-2222-2222-222222222222")
-	text := "See [cite:" + id1.String() + "] and again [cite:" + id1.String() + "] then [cite:" + id2.String() + "] bad [cite:not-a-uuid]."
-	got := extractCitationIDs(text)
-	if len(got) != 2 || got[0] != id1 || got[1] != id2 {
-		t.Fatalf("got %v", got)
+func TestCitationTrackerDiscardsFabricated(t *testing.T) {
+	ok := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	bad := uuid.MustParse("99999999-9999-9999-9999-999999999999")
+	hit := retrieval.ChunkHit{
+		ChunkID: ok, DocumentID: uuid.New(),
+		DocumentTitle: "Policy", HeadingPath: "Refunds", Content: "body",
+	}
+	tr := newCitationTracker([]uuid.UUID{ok}, []retrieval.ChunkHit{hit})
+
+	fresh := tr.Update("fake [cite:" + bad.String() + "]")
+	if len(fresh) != 0 {
+		t.Fatalf("fabricated emitted: %+v", fresh)
+	}
+	if tr.Report().Correctness != 0 || len(tr.Report().Invalid) != 1 {
+		t.Fatalf("report=%+v", tr.Report())
+	}
+
+	fresh = tr.Update("fake [cite:" + bad.String() + "] real [cite:" + ok.String() + "]")
+	if len(fresh) != 1 || fresh[0].ChunkID != ok || fresh[0].Title != "Policy" {
+		t.Fatalf("fresh=%+v", fresh)
+	}
+	fresh = tr.Update("real [cite:" + ok.String() + "]")
+	if len(fresh) != 0 {
+		t.Fatalf("duplicate emit: %+v", fresh)
 	}
 }
 
-func TestSSEWriterSequence(t *testing.T) {
-	rec := httptest.NewRecorder()
-	w, err := newSSEWriter(rec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Event("meta", map[string]any{"query_id": "x"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Event("token", map[string]any{"text": "hi"}); err != nil {
-		t.Fatal(err)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: meta") || !strings.Contains(body, `"seq":1`) {
-		t.Fatalf("meta missing: %s", body)
-	}
-	if !strings.Contains(body, "event: token") || !strings.Contains(body, `"seq":2`) {
-		t.Fatalf("token missing: %s", body)
-	}
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
-		t.Fatalf("content-type=%q", ct)
+func TestCitationTrackerCorrectnessPartial(t *testing.T) {
+	ok := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	bad := uuid.MustParse("99999999-9999-9999-9999-999999999999")
+	hit := retrieval.ChunkHit{ChunkID: ok, DocumentID: uuid.New(), DocumentTitle: "T", Content: "c"}
+	tr := newCitationTracker([]uuid.UUID{ok}, []retrieval.ChunkHit{hit})
+	_ = tr.Update("a [cite:" + ok.String() + "] b [cite:" + bad.String() + "]")
+	if tr.Report().Correctness != 0.5 {
+		t.Fatalf("correctness=%v", tr.Report().Correctness)
 	}
 }

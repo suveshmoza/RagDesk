@@ -75,6 +75,9 @@ func TestQuerySSEHappyPath(t *testing.T) {
 			if e.Data["status"] != "completed" {
 				t.Fatalf("done=%+v", e.Data)
 			}
+			if v, ok := e.Data["citation_correctness"].(float64); !ok || v != 1 {
+				t.Fatalf("citation_correctness=%v", e.Data["citation_correctness"])
+			}
 		case "error":
 			t.Fatalf("unexpected error event %+v", e.Data)
 		}
@@ -98,6 +101,57 @@ func TestQuerySSEHappyPath(t *testing.T) {
 	}
 	if q.Answer == nil || *q.Answer == "" {
 		t.Fatal("missing persisted answer")
+	}
+}
+
+func TestQuerySSEDiscardsFabricatedCitation(t *testing.T) {
+	s := openStore(t)
+	slug := "q-cite-" + uuid.NewString()[:8]
+	email := "admin@" + slug + ".test"
+	password := "integration-login-password"
+	seedOrgAdminWithPassword(t, s, slug, email, password)
+	orgID := mustOrgID(t, s, slug)
+
+	content := "Shipping takes three to five business days."
+	doc := mustCreateDocStatus(t, s, orgID, "Shipping", content, "ready")
+	chunkID := mustInsertChunkFull(t, s, orgID, doc.ID, "Times", content, 0)
+
+	question := "How long is shipping?"
+	fabricated := uuid.MustParse("99999999-9999-9999-9999-999999999999")
+	mux := newQueryMuxWithAnswer(t, s, question, chunkID, orgID, doc.ID,
+		"Ships in 3-5 days [cite:"+fabricated.String()+"] and also [cite:"+chunkID.String()+"].")
+	session, csrf := loginSessionCSRF(t, mux, slug, email, password)
+
+	rec := postQuery(t, mux, session, csrf, question)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	events := parseSSE(t, rec.Body.String())
+	var citeIDs []string
+	var discarded float64
+	var correctness float64
+	for _, e := range events {
+		switch e.Event {
+		case "citation":
+			citeIDs = append(citeIDs, e.Data["chunk_id"].(string))
+			if title, _ := e.Data["title"].(string); title != "Shipping" {
+				t.Fatalf("title must come from DB, got %q", title)
+			}
+		case "done":
+			correctness, _ = e.Data["citation_correctness"].(float64)
+			discarded, _ = e.Data["citations_discarded"].(float64)
+		}
+	}
+	if len(citeIDs) != 1 || citeIDs[0] != chunkID.String() {
+		t.Fatalf("citeIDs=%v want only %s", citeIDs, chunkID)
+	}
+	for _, id := range citeIDs {
+		if id == fabricated.String() {
+			t.Fatal("fabricated citation must not be emitted")
+		}
+	}
+	if correctness != 0.5 || discarded != 1 {
+		t.Fatalf("correctness=%v discarded=%v", correctness, discarded)
 	}
 }
 
@@ -256,6 +310,16 @@ func TestQuerySSECancelOnDisconnect(t *testing.T) {
 // scores ~1.0 for that exact question (hash embeddings are otherwise orthogonal).
 func newQueryMux(t *testing.T, s *postgres.Store, seedQuestion string, chunkID, orgID, docID uuid.UUID) http.Handler {
 	t.Helper()
+	cite := chunkID.String()
+	if chunkID == uuid.Nil {
+		cite = uuid.New().String()
+	}
+	return newQueryMuxWithAnswer(t, s, seedQuestion, chunkID, orgID, docID,
+		"Returns are allowed within fourteen days. [cite:"+cite+"]")
+}
+
+func newQueryMuxWithAnswer(t *testing.T, s *postgres.Store, seedQuestion string, chunkID, orgID, docID uuid.UUID, answer string) http.Handler {
+	t.Helper()
 	const dim = 8
 	emb, err := embedfake.New(embedfake.Options{Dimensions: dim})
 	if err != nil {
@@ -312,13 +376,7 @@ func newQueryMux(t *testing.T, s *postgres.Store, seedQuestion string, chunkID, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	cite := chunkID.String()
-	if chunkID == uuid.Nil {
-		cite = uuid.New().String()
-	}
-	llm := llmfake.New(llmfake.Options{
-		DefaultText: "Returns are allowed within fourteen days. [cite:" + cite + "]",
-	})
+	llm := llmfake.New(llmfake.Options{DefaultText: answer})
 	pipeline := &httpapi.QueryPipeline{Retrieve: ret, Assemble: asm, LLM: llm}
 	return httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, s, pipeline)
 }

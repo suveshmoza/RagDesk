@@ -259,12 +259,15 @@ func runQueryStream(
 		}
 		latency := time.Since(started).Milliseconds()
 		if err := sse.Event("done", map[string]any{
-			"status":              statusCompleted,
-			"prompt_tokens":       0,
-			"completion_tokens":   0,
-			"latency_ms":          latency,
-			"answerability_score": decision.AnswerabilityScore,
-			"abstained":           true,
+			"status":               statusCompleted,
+			"prompt_tokens":        0,
+			"completion_tokens":    0,
+			"latency_ms":           latency,
+			"answerability_score":  decision.AnswerabilityScore,
+			"abstained":            true,
+			"citation_correctness": 1.0,
+			"citations_emitted":    0,
+			"citations_discarded":  0,
 		}); err != nil {
 			finish(finishArgs{
 				status:             statusCancelled,
@@ -297,26 +300,13 @@ func runQueryStream(
 		return
 	}
 
-	allowed := allowedCitationSet(decision.CitationIDs)
-	byID := selectedByID(retr.Selected)
-	emittedCites := make(map[uuid.UUID]struct{})
+	cites := newCitationTracker(decision.CitationIDs, retr.Selected)
 	var answer strings.Builder
 	var usage llm.Usage
 
 	emitNewCitations := func() error {
-		for _, id := range extractCitationIDs(answer.String()) {
-			if !citationAllowed(id, allowed) {
-				continue
-			}
-			if _, seen := emittedCites[id]; seen {
-				continue
-			}
-			hit, ok := byID[id]
-			if !ok {
-				continue
-			}
-			emittedCites[id] = struct{}{}
-			if err := sse.Event("citation", citationPayload(hit)); err != nil {
+		for _, src := range cites.Update(answer.String()) {
+			if err := sse.Event("citation", src.SSEPayload()); err != nil {
 				return err
 			}
 		}
@@ -414,13 +404,29 @@ func runQueryStream(
 	}
 
 	latency := time.Since(started).Milliseconds()
+	// Final pass in case the last tokens completed a cite marker.
+	if err := emitNewCitations(); err != nil {
+		finish(finishArgs{
+			status:             statusCancelled,
+			answer:             answer.String(),
+			promptTokens:       usage.PromptTokens,
+			completionTokens:   usage.CompletionTokens,
+			errorCode:          errCodeCancelled,
+			answerabilityScore: &score,
+		})
+		return
+	}
+	rep := cites.Report()
 	if err := sse.Event("done", map[string]any{
-		"status":              statusCompleted,
-		"prompt_tokens":       usage.PromptTokens,
-		"completion_tokens":   usage.CompletionTokens,
-		"latency_ms":          latency,
-		"answerability_score": decision.AnswerabilityScore,
-		"abstained":           false,
+		"status":               statusCompleted,
+		"prompt_tokens":        usage.PromptTokens,
+		"completion_tokens":    usage.CompletionTokens,
+		"latency_ms":           latency,
+		"answerability_score":  decision.AnswerabilityScore,
+		"abstained":            false,
+		"citation_correctness": rep.Correctness,
+		"citations_emitted":    len(rep.Valid),
+		"citations_discarded":  len(rep.Invalid) + rep.Malformed,
 	}); err != nil {
 		finish(finishArgs{
 			status:             statusCancelled,

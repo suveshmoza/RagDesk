@@ -1,14 +1,17 @@
 openapi: 3.0.3
 info:
   title: RagDesk API
-  version: 0.7.3
+  version: 0.7.4
   description: |
-    Phase 7.3 query streaming (cookie session auth).
+    Phase 7.4 query streaming with citation validation (cookie session auth).
 
     Retry/reconnect: each POST /api/v1/queries creates a new query row and starts
     a new generation. Clients must not auto-retry after receiving a `meta` event
     (a `query_id` was already allocated). There is no stream resume; reconnecting
     means submitting a new question.
+
+    Citations: only chunk IDs in the selected retrieval context become `citation`
+    events. Fabricated IDs are discarded; title/heading/snippet come from Postgres.
 servers:
   - url: http://localhost:8080
 security:
@@ -269,7 +272,8 @@ components:
           format: uuid
     Document:
       type: object
-      required: [id, org_id, title, source_type, status, version, content_hash, created_at, updated_at]
+      required:
+        [id, org_id, title, source_type, status, version, content_hash, created_at, updated_at]
       properties:
         id:
           type: string
@@ -393,6 +397,20 @@ components:
           type: number
         abstained:
           type: boolean
+        citation_correctness:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: |
+            Structural score ValidUnique/ParsedUnique (1 when no cite markers).
+            Invalid/malformed cites are discarded from citation events and counted
+            in citations_discarded. Titles/snippets come from Postgres only.
+        citations_emitted:
+          type: integer
+          description: Count of unique valid citations emitted as citation events
+        citations_discarded:
+          type: integer
+          description: Count of unique invalid UUID cites plus malformed [cite:…] markers
     QuerySSEError:
       type: object
       required: [seq, code, message]
