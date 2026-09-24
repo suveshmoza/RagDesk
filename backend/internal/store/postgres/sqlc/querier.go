@@ -32,6 +32,7 @@ type Querier interface {
 	GetChunksByIDs(ctx context.Context, arg GetChunksByIDsParams) ([]Chunk, error)
 	GetDocument(ctx context.Context, arg GetDocumentParams) (Document, error)
 	GetDocumentByContentHash(ctx context.Context, arg GetDocumentByContentHashParams) (Document, error)
+	GetFeedback(ctx context.Context, arg GetFeedbackParams) (Feedback, error)
 	GetIngestionJob(ctx context.Context, arg GetIngestionJobParams) (IngestionJob, error)
 	GetLatestIngestionJobByDocument(ctx context.Context, arg GetLatestIngestionJobByDocumentParams) (IngestionJob, error)
 	GetOrganizationByID(ctx context.Context, id uuid.UUID) (Organization, error)
@@ -54,6 +55,7 @@ type Querier interface {
 	RenewLease(ctx context.Context, arg RenewLeaseParams) (int64, error)
 	UpdateDocumentStatus(ctx context.Context, arg UpdateDocumentStatusParams) (int64, error)
 	UpdateIngestionJobMaxAttempts(ctx context.Context, arg UpdateIngestionJobMaxAttemptsParams) (int64, error)
+	UpsertFeedback(ctx context.Context, arg UpsertFeedbackParams) (Feedback, error)
 }
 
 var _ Querier = (*Queries)(nil)

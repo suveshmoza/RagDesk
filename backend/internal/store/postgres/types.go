@@ -12,9 +12,11 @@ type (
 	IngestionJob                = sqlc.IngestionJob
 	Query                       = sqlc.Query
 	QueryRetrieval              = sqlc.QueryRetrieval
+	Feedback                    = sqlc.Feedback
 	CreateDocumentParams        = sqlc.CreateDocumentParams
 	InsertChunksParams          = sqlc.InsertChunksParams
 	CreateQueryParams           = sqlc.CreateQueryParams
 	FinishQueryParams           = sqlc.FinishQueryParams
 	InsertQueryRetrievalsParams = sqlc.InsertQueryRetrievalsParams
+	UpsertFeedbackParams        = sqlc.UpsertFeedbackParams
 )

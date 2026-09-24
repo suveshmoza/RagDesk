@@ -28,6 +28,7 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	loginLimiter := newLoginLimiter(defaultLoginLimit, defaultLoginWindow)
 	uploadLimiter := newLoginLimiter(defaultUploadLimit, defaultUploadWindow)
 	queryLimiter := newLoginLimiter(defaultQueryLimit, defaultQueryWindow)
+	feedbackLimiter := newLoginLimiter(defaultFeedbackLimit, defaultFeedbackWindow)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
@@ -42,6 +43,7 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	mux.Handle("DELETE /api/v1/admin/documents/{id}", adminMutatingStack(db, handleDeleteDocument(db)))
 	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(db, handleRetryDocument(db)))
 	mux.Handle("POST /api/v1/queries", authMutatingStack(db, handleCreateQuery(cfg, log, db, pipeline, queryLimiter)))
+	mux.Handle("PUT /api/v1/queries/{id}/feedback", authMutatingStack(db, handleUpsertFeedback(db, feedbackLimiter)))
 	return requestIDMiddleware(log, mux)
 }
 
