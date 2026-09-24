@@ -17,7 +17,7 @@ import (
 
 func TestMeUnauthorizedWithoutSession(t *testing.T) {
 	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
-	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
+	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
 	rec := httptest.NewRecorder()

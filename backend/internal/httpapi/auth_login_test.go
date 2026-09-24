@@ -17,7 +17,7 @@ import (
 
 func TestLoginMalformedBody(t *testing.T) {
 	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
-	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
+	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
 	cases := []struct {
 		name string
@@ -56,7 +56,7 @@ func TestLoginMalformedBody(t *testing.T) {
 
 func TestLoginDoesNotTreatMalformedAsUnauthorized(t *testing.T) {
 	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
-	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
+	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader([]byte(`not json`)))
 	rec := httptest.NewRecorder()

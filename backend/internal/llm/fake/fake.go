@@ -71,18 +71,18 @@ func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan ll
 	go func() {
 		defer close(ch)
 		prompt := req.Prompt
-		switch {
-		case strings.HasPrefix(prompt, scriptTimeout):
+		switch scriptMarker(prompt) {
+		case scriptTimeout:
 			<-ctx.Done()
-			ch <- llm.StreamEvent{Err: providers.Timeout(ctx.Err())}
+			ch <- llm.StreamEvent{Err: providers.Canceled(ctx.Err())}
 			return
-		case strings.HasPrefix(prompt, scriptStreamFail):
+		case scriptStreamFail:
 			tok1, tok2 := "one", "two"
 			ch <- llm.StreamEvent{Token: &tok1}
 			ch <- llm.StreamEvent{Token: &tok2}
 			ch <- llm.StreamEvent{Err: providers.NewError(providers.KindUnavailable, "scripted stream failure")}
 			return
-		case strings.HasPrefix(prompt, scriptStreamOK):
+		case scriptStreamOK:
 			for _, tok := range []string{"hello", " ", "world"} {
 				if err := ctx.Err(); err != nil {
 					ch <- llm.StreamEvent{Err: providers.Canceled(err)}
@@ -111,23 +111,40 @@ func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan ll
 }
 
 func (c *Client) resolve(ctx context.Context, prompt string) (string, llm.Usage, error) {
-	switch {
-	case strings.HasPrefix(prompt, scriptTimeout):
+	switch scriptMarker(prompt) {
+	case scriptTimeout:
 		select {
 		case <-ctx.Done():
 			return "", llm.Usage{}, providers.Timeout(ctx.Err())
 		case <-time.After(30 * time.Second):
 			return "", llm.Usage{}, providers.Timeout(context.DeadlineExceeded)
 		}
-	case strings.HasPrefix(prompt, scriptRefuse):
+	case scriptRefuse:
 		return "I cannot help with that.", c.defaultUsage, nil
-	case strings.HasPrefix(prompt, scriptMalformedCitation):
+	case scriptMalformedCitation:
 		return "See [chunk_not_a_uuid] for details.", c.defaultUsage, nil
-	case strings.HasPrefix(prompt, scriptStreamFail):
+	case scriptStreamFail:
 		return "partial", c.defaultUsage, nil
-	case strings.HasPrefix(prompt, scriptStreamOK):
+	case scriptStreamOK:
 		return "hello world", c.defaultUsage, nil
 	default:
 		return c.defaultText, c.defaultUsage, nil
 	}
+}
+
+// scriptMarker finds SCRIPT:* directives anywhere in the prompt so assembled
+// grounded prompts (question embedded mid-template) still drive test scripts.
+func scriptMarker(prompt string) string {
+	for _, s := range []string{
+		scriptTimeout,
+		scriptRefuse,
+		scriptMalformedCitation,
+		scriptStreamFail,
+		scriptStreamOK,
+	} {
+		if strings.Contains(prompt, s) {
+			return s
+		}
+	}
+	return ""
 }

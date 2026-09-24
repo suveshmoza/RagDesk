@@ -244,7 +244,7 @@ func newAuthMux(s *postgres.Store) http.Handler {
 		ShutdownTimeout: time.Second,
 		MaxUploadBytes:  2 * 1024 * 1024,
 	}
-	return httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, s)
+	return httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, s, nil)
 }
 
 func postLogin(t *testing.T, mux http.Handler, orgSlug, email, password string) *httptest.ResponseRecorder {

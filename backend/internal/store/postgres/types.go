@@ -15,5 +15,6 @@ type (
 	CreateDocumentParams        = sqlc.CreateDocumentParams
 	InsertChunksParams          = sqlc.InsertChunksParams
 	CreateQueryParams           = sqlc.CreateQueryParams
+	FinishQueryParams           = sqlc.FinishQueryParams
 	InsertQueryRetrievalsParams = sqlc.InsertQueryRetrievalsParams
 )

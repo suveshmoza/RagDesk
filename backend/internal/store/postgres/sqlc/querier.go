@@ -28,6 +28,7 @@ type Querier interface {
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	EnqueueIngestionJob(ctx context.Context, arg EnqueueIngestionJobParams) (IngestionJob, error)
 	FailIngestionJobRetry(ctx context.Context, arg FailIngestionJobRetryParams) (int64, error)
+	FinishQuery(ctx context.Context, arg FinishQueryParams) (int64, error)
 	GetChunksByIDs(ctx context.Context, arg GetChunksByIDsParams) ([]Chunk, error)
 	GetDocument(ctx context.Context, arg GetDocumentParams) (Document, error)
 	GetDocumentByContentHash(ctx context.Context, arg GetDocumentByContentHashParams) (Document, error)

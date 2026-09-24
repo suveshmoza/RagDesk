@@ -1,4 +1,4 @@
-// Package wiring constructs concrete embedding and vector clients from config.
+// Package wiring constructs concrete embedding, vector, and LLM clients from config.
 package wiring
 
 import (
@@ -9,6 +9,8 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	embedollama "github.com/suveshmoza/ragdesk/backend/internal/embedding/ollama"
+	"github.com/suveshmoza/ragdesk/backend/internal/llm"
+	llmollama "github.com/suveshmoza/ragdesk/backend/internal/llm/ollama"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
 	vecpg "github.com/suveshmoza/ragdesk/backend/internal/store/vector/pgvector"
 )
@@ -45,5 +47,18 @@ func NewVectorStore(cfg config.Config, pool *pgxpool.Pool) (vector.Store, error)
 		})
 	default:
 		return nil, fmt.Errorf("unsupported vector provider %q", cfg.VectorProvider)
+	}
+}
+
+// NewLLMClient builds the configured llm.Client.
+func NewLLMClient(cfg config.Config) (llm.Client, error) {
+	switch cfg.LLMProvider {
+	case config.LLMOLllama:
+		return llmollama.New(llmollama.Options{
+			BaseURL: cfg.OllamaBaseURL,
+			Model:   cfg.LLMModel,
+		})
+	default:
+		return nil, fmt.Errorf("unsupported llm provider %q", cfg.LLMProvider)
 	}
 }

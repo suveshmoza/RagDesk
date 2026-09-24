@@ -23,9 +23,11 @@ const requestIDKey ctxKey = "request_id"
 type DBChecker func(ctx context.Context) error
 
 // NewMux builds the HTTP handler tree for the API process.
-func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres.Store) http.Handler {
+// pipeline may be nil; POST /api/v1/queries then returns 503.
+func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres.Store, pipeline *QueryPipeline) http.Handler {
 	loginLimiter := newLoginLimiter(defaultLoginLimit, defaultLoginWindow)
 	uploadLimiter := newLoginLimiter(defaultUploadLimit, defaultUploadWindow)
+	queryLimiter := newLoginLimiter(defaultQueryLimit, defaultQueryWindow)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
@@ -39,6 +41,7 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	mux.Handle("GET /api/v1/admin/documents", adminStack(db, handleListDocuments(db)))
 	mux.Handle("DELETE /api/v1/admin/documents/{id}", adminMutatingStack(db, handleDeleteDocument(db)))
 	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(db, handleRetryDocument(db)))
+	mux.Handle("POST /api/v1/queries", authMutatingStack(db, handleCreateQuery(cfg, log, db, pipeline, queryLimiter)))
 	return requestIDMiddleware(log, mux)
 }
 

@@ -19,6 +19,19 @@ func (s *Store) GetQuery(ctx context.Context, orgID, id uuid.UUID) (Query, error
 	}))
 }
 
+// FinishQuery transitions a streaming query to a terminal status.
+// Returns store.ErrNotFound when the row is missing or already terminal.
+func (s *Store) FinishQuery(ctx context.Context, arg FinishQueryParams) error {
+	n, err := s.q.FinishQuery(ctx, arg)
+	if err != nil {
+		return store.MapError(err)
+	}
+	if n == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) DeleteQueryRetrievalsByQuery(ctx context.Context, queryID uuid.UUID) error {
 	err := s.q.DeleteQueryRetrievalsByQuery(ctx, queryID)
 	if err != nil {

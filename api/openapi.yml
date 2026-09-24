@@ -1,13 +1,85 @@
 openapi: 3.0.3
 info:
   title: RagDesk API
-  version: 0.6.1
-  description: Phase 6.1 document ingestion endpoints (cookie session auth).
+  version: 0.7.3
+  description: |
+    Phase 7.3 query streaming (cookie session auth).
+
+    Retry/reconnect: each POST /api/v1/queries creates a new query row and starts
+    a new generation. Clients must not auto-retry after receiving a `meta` event
+    (a `query_id` was already allocated). There is no stream resume; reconnecting
+    means submitting a new question.
 servers:
   - url: http://localhost:8080
 security:
   - cookieAuth: []
 paths:
+  /api/v1/queries:
+    post:
+      summary: Ask a question (typed SSE stream)
+      description: |
+        Creates a `queries` row in `streaming` status, runs retrieval + answerability,
+        then streams typed SSE events. Browser disconnect cancels generation and
+        persists `cancelled` with any partial answer/usage.
+      tags: [queries]
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateQueryRequest"
+      responses:
+        "200":
+          description: |
+            SSE stream. Events use `event:` names meta|token|citation|done|error
+            and JSON `data:` payloads that always include a monotonic `seq` field.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              examples:
+                meta:
+                  summary: meta event
+                  value: |
+                    event: meta
+                    data: {"seq":1,"query_id":"...","prompt_version":"grounded-v1","abstained":false,"answerability_score":0.6,"context_coverage":0.4,"selected_count":2}
+                token:
+                  summary: token event
+                  value: |
+                    event: token
+                    data: {"seq":2,"text":"Hello"}
+                citation:
+                  summary: citation event
+                  value: |
+                    event: citation
+                    data: {"seq":3,"chunk_id":"...","document_id":"...","title":"Policy","heading_path":"Refunds","snippet":"..."}
+                done:
+                  summary: done event
+                  value: |
+                    event: done
+                    data: {"seq":4,"status":"completed","prompt_tokens":10,"completion_tokens":20,"latency_ms":123,"answerability_score":0.6,"abstained":false}
+                error:
+                  summary: error event
+                  value: |
+                    event: error
+                    data: {"seq":5,"code":"provider_timeout","message":"provider timed out"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Query pipeline unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/admin/documents:
     get:
       summary: List documents (admin)
@@ -245,7 +317,99 @@ components:
           format: uuid
         status:
           type: string
+    CreateQueryRequest:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: User question. Organization is taken from the session, never from the body.
+    QuerySSEMeta:
+      type: object
+      required: [seq, query_id, prompt_version, abstained]
+      properties:
+        seq:
+          type: integer
+        query_id:
+          type: string
+          format: uuid
+        prompt_version:
+          type: string
+        abstained:
+          type: boolean
+        answerability_score:
+          type: number
+        context_coverage:
+          type: number
+        selected_count:
+          type: integer
+        abstain_reason:
+          type: string
+          enum: [no_context, low_coverage, low_score]
+    QuerySSEToken:
+      type: object
+      required: [seq, text]
+      properties:
+        seq:
+          type: integer
+        text:
+          type: string
+    QuerySSECitation:
+      type: object
+      required: [seq, chunk_id, document_id, title, heading_path, snippet]
+      properties:
+        seq:
+          type: integer
+        chunk_id:
+          type: string
+          format: uuid
+        document_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        heading_path:
+          type: string
+        snippet:
+          type: string
+    QuerySSEDone:
+      type: object
+      required: [seq, status, prompt_tokens, completion_tokens, latency_ms]
+      properties:
+        seq:
+          type: integer
+        status:
+          type: string
+          enum: [completed, failed, cancelled]
+        prompt_tokens:
+          type: integer
+        completion_tokens:
+          type: integer
+        latency_ms:
+          type: integer
+        answerability_score:
+          type: number
+        abstained:
+          type: boolean
+    QuerySSEError:
+      type: object
+      required: [seq, code, message]
+      properties:
+        seq:
+          type: integer
+        code:
+          type: string
+        message:
+          type: string
   responses:
+    BadRequest:
+      description: Malformed request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     Unauthorized:
       description: Unauthorized
       content:

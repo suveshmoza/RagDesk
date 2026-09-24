@@ -63,6 +63,48 @@ func (q *Queries) CreateQuery(ctx context.Context, arg CreateQueryParams) (Query
 	return i, err
 }
 
+const finishQuery = `-- name: FinishQuery :execrows
+UPDATE queries SET
+  status = $3,
+  answer = $4,
+  prompt_tokens = $5,
+  completion_tokens = $6,
+  latency_ms = $7,
+  answerability_score = $8,
+  error_code = $9
+WHERE org_id = $1 AND id = $2 AND status = 'streaming'
+`
+
+type FinishQueryParams struct {
+	OrgID              uuid.UUID
+	ID                 uuid.UUID
+	Status             string
+	Answer             *string
+	PromptTokens       int32
+	CompletionTokens   int32
+	LatencyMs          *int32
+	AnswerabilityScore *float64
+	ErrorCode          *string
+}
+
+func (q *Queries) FinishQuery(ctx context.Context, arg FinishQueryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishQuery,
+		arg.OrgID,
+		arg.ID,
+		arg.Status,
+		arg.Answer,
+		arg.PromptTokens,
+		arg.CompletionTokens,
+		arg.LatencyMs,
+		arg.AnswerabilityScore,
+		arg.ErrorCode,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getQuery = `-- name: GetQuery :one
 SELECT id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at FROM queries
 WHERE org_id = $1 AND id = $2

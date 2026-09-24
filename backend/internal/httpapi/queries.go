@@ -1,0 +1,457 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/auth"
+	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/generation"
+	"github.com/suveshmoza/ragdesk/backend/internal/llm"
+	"github.com/suveshmoza/ragdesk/backend/internal/providers"
+	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
+	"github.com/suveshmoza/ragdesk/backend/internal/store"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
+)
+
+const (
+	defaultQueryLimit  = 30
+	defaultQueryWindow = time.Minute
+
+	queryOriginLive = "live"
+
+	statusStreaming = "streaming"
+	statusCompleted = "completed"
+	statusFailed    = "failed"
+	statusCancelled = "cancelled"
+
+	errCodeCancelled           = "cancelled"
+	errCodeProviderTimeout     = "provider_timeout"
+	errCodeProviderUnavailable = "provider_unavailable"
+	errCodeRetrievalFailed     = "retrieval_failed"
+	errCodeInternal            = "internal"
+	errCodeInvalidRequest      = "invalid_request"
+)
+
+// QueryPipeline wires retrieval + generation for POST /api/v1/queries.
+// Nil pipeline → endpoint returns 503.
+type QueryPipeline struct {
+	Retrieve *retrieval.Service
+	Assemble *generation.Assembler
+	LLM      llm.Client
+}
+
+type createQueryBody struct {
+	Question string `json:"question"`
+}
+
+func authMutatingStack(db *postgres.Store, next http.Handler) http.Handler {
+	return Authenticate(db, RequireAuth(RequireCSRF(next)))
+}
+
+func handleCreateQuery(cfg config.Config, log *slog.Logger, db *postgres.Store, pipeline *QueryPipeline, limiter *loginLimiter) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ac, ok := auth.ContextFromRequest(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
+			return
+		}
+		if limiter != nil && !limiter.Allow(ac.UserID.String()) {
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many requests"})
+			return
+		}
+		if db == nil || pipeline == nil || pipeline.Retrieve == nil || pipeline.Assemble == nil || pipeline.LLM == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "query pipeline unavailable"})
+			return
+		}
+
+		var body createQueryBody
+		dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil {
+			writeMalformed(w)
+			return
+		}
+		question, err := retrieval.ValidateQuestion(body.Question, cfg.MaxQuestionChars)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "malformed request"})
+			return
+		}
+
+		info := pipeline.LLM.ModelInfo()
+		promptVersion := strings.TrimSpace(cfg.PromptVersion)
+		if promptVersion == "" {
+			promptVersion = generation.DefaultPromptVersion
+		}
+
+		qrow, err := db.CreateQuery(r.Context(), postgres.CreateQueryParams{
+			OrgID:         ac.OrgID,
+			UserID:        ac.UserID,
+			Origin:        queryOriginLive,
+			Question:      question,
+			Status:        statusStreaming,
+			LlmProvider:   info.Provider,
+			LlmModel:      info.Model,
+			PromptVersion: promptVersion,
+		})
+		if err != nil {
+			if log != nil {
+				log.Error("create query", "err", err, "org_id", ac.OrgID.String())
+			}
+			writeInternal(w)
+			return
+		}
+
+		sse, err := newSSEWriter(w)
+		if err != nil {
+			_ = finishQuerySafe(context.Background(), db, qrow.ID, ac.OrgID, finishArgs{
+				status:    statusFailed,
+				errorCode: errCodeInternal,
+				started:   time.Now(),
+			})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "streaming unsupported"})
+			return
+		}
+
+		runQueryStream(r.Context(), cfg, log, db, pipeline, sse, ac, qrow, question)
+	})
+}
+
+type finishArgs struct {
+	status             string
+	answer             string
+	promptTokens       int
+	completionTokens   int
+	answerabilityScore *float64
+	errorCode          string
+	started            time.Time
+}
+
+func finishQuerySafe(ctx context.Context, db *postgres.Store, queryID, orgID uuid.UUID, a finishArgs) error {
+	if db == nil {
+		return nil
+	}
+	latency := int32(time.Since(a.started).Milliseconds())
+	var answer *string
+	if a.answer != "" {
+		answer = &a.answer
+	}
+	var errCode *string
+	if a.errorCode != "" {
+		errCode = &a.errorCode
+	}
+	err := db.FinishQuery(ctx, postgres.FinishQueryParams{
+		OrgID:              orgID,
+		ID:                 queryID,
+		Status:             a.status,
+		Answer:             answer,
+		PromptTokens:       int32(a.promptTokens),
+		CompletionTokens:   int32(a.completionTokens),
+		LatencyMs:          &latency,
+		AnswerabilityScore: a.answerabilityScore,
+		ErrorCode:          errCode,
+	})
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+func runQueryStream(
+	ctx context.Context,
+	cfg config.Config,
+	log *slog.Logger,
+	db *postgres.Store,
+	pipeline *QueryPipeline,
+	sse *sseWriter,
+	ac auth.Context,
+	qrow postgres.Query,
+	question string,
+) {
+	started := time.Now()
+	qid := qrow.ID
+	orgID := ac.OrgID
+
+	finish := func(a finishArgs) {
+		a.started = started
+		bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := finishQuerySafe(bg, db, qid, orgID, a); err != nil && log != nil {
+			log.Error("finish query", "err", err, "query_id", qid.String(), "org_id", orgID.String())
+		}
+	}
+
+	emitError := func(code, message string) {
+		_ = sse.Event("error", map[string]any{
+			"code":    code,
+			"message": message,
+		})
+	}
+
+	queryID := qid
+	retr, err := pipeline.Retrieve.Retrieve(ctx, retrieval.Request{
+		OrgID:    orgID,
+		UserID:   ac.UserID,
+		Question: question,
+		QueryID:  &queryID,
+	})
+	if err != nil {
+		code, msg, status := mapQueryErr(err)
+		if code == errCodeInternal || code == errCodeInvalidRequest {
+			// Keep invalid_request for bad questions that slipped past; otherwise retrieval.
+			if providers.KindOf(err) != providers.KindInvalidRequest {
+				code = errCodeRetrievalFailed
+				msg = "retrieval failed"
+			}
+		}
+		emitError(code, msg)
+		finish(finishArgs{status: status, errorCode: code})
+		return
+	}
+
+	decision, err := pipeline.Assemble.Decide(generation.AssembleInput{
+		Question: question,
+		Result:   retr,
+	})
+	if err != nil {
+		emitError(errCodeInternal, "failed to assemble prompt")
+		finish(finishArgs{status: statusFailed, errorCode: errCodeInternal})
+		return
+	}
+	score := decision.AnswerabilityScore
+
+	meta := map[string]any{
+		"query_id":            qid.String(),
+		"prompt_version":      decision.PromptVersion,
+		"abstained":           decision.Abstained,
+		"answerability_score": decision.AnswerabilityScore,
+		"context_coverage":    decision.ContextCoverage,
+		"selected_count":      decision.SelectedCount,
+	}
+	if decision.Abstained && decision.Reason != generation.ReasonNone {
+		meta["abstain_reason"] = string(decision.Reason)
+	}
+	if err := sse.Event("meta", meta); err != nil {
+		finish(finishArgs{
+			status:             statusCancelled,
+			errorCode:          errCodeCancelled,
+			answerabilityScore: &score,
+		})
+		return
+	}
+
+	if decision.Abstained {
+		if err := sse.Event("token", map[string]any{"text": decision.Message}); err != nil {
+			finish(finishArgs{
+				status:             statusCancelled,
+				answer:             decision.Message,
+				errorCode:          errCodeCancelled,
+				answerabilityScore: &score,
+			})
+			return
+		}
+		latency := time.Since(started).Milliseconds()
+		if err := sse.Event("done", map[string]any{
+			"status":              statusCompleted,
+			"prompt_tokens":       0,
+			"completion_tokens":   0,
+			"latency_ms":          latency,
+			"answerability_score": decision.AnswerabilityScore,
+			"abstained":           true,
+		}); err != nil {
+			finish(finishArgs{
+				status:             statusCancelled,
+				answer:             decision.Message,
+				errorCode:          errCodeCancelled,
+				answerabilityScore: &score,
+			})
+			return
+		}
+		finish(finishArgs{
+			status:             statusCompleted,
+			answer:             decision.Message,
+			answerabilityScore: &score,
+		})
+		return
+	}
+
+	genReq, ok := pipeline.Assemble.ToGenerateRequest(decision, cfg.GenerationMaxTokens)
+	if !ok {
+		emitError(errCodeInternal, "unexpected abstain after decide")
+		finish(finishArgs{status: statusFailed, errorCode: errCodeInternal, answerabilityScore: &score})
+		return
+	}
+
+	events, err := pipeline.LLM.Stream(ctx, genReq)
+	if err != nil {
+		code, msg, status := mapQueryErr(err)
+		emitError(code, msg)
+		finish(finishArgs{status: status, errorCode: code, answerabilityScore: &score})
+		return
+	}
+
+	allowed := allowedCitationSet(decision.CitationIDs)
+	byID := selectedByID(retr.Selected)
+	emittedCites := make(map[uuid.UUID]struct{})
+	var answer strings.Builder
+	var usage llm.Usage
+
+	emitNewCitations := func() error {
+		for _, id := range extractCitationIDs(answer.String()) {
+			if !citationAllowed(id, allowed) {
+				continue
+			}
+			if _, seen := emittedCites[id]; seen {
+				continue
+			}
+			hit, ok := byID[id]
+			if !ok {
+				continue
+			}
+			emittedCites[id] = struct{}{}
+			if err := sse.Event("citation", citationPayload(hit)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	for ev := range events {
+		if ctx.Err() != nil {
+			finish(finishArgs{
+				status:             statusCancelled,
+				answer:             answer.String(),
+				promptTokens:       usage.PromptTokens,
+				completionTokens:   usage.CompletionTokens,
+				errorCode:          errCodeCancelled,
+				answerabilityScore: &score,
+			})
+			return
+		}
+		if ev.Err != nil {
+			if ctx.Err() != nil {
+				finish(finishArgs{
+					status:             statusCancelled,
+					answer:             answer.String(),
+					promptTokens:       usage.PromptTokens,
+					completionTokens:   usage.CompletionTokens,
+					errorCode:          errCodeCancelled,
+					answerabilityScore: &score,
+				})
+				return
+			}
+			code, msg, status := mapQueryErr(ev.Err)
+			if status == statusCancelled || providers.KindOf(ev.Err) == providers.KindCanceled || providers.KindOf(ev.Err) == providers.KindCancelled {
+				finish(finishArgs{
+					status:             statusCancelled,
+					answer:             answer.String(),
+					promptTokens:       usage.PromptTokens,
+					completionTokens:   usage.CompletionTokens,
+					errorCode:          errCodeCancelled,
+					answerabilityScore: &score,
+				})
+				return
+			}
+			emitError(code, msg)
+			finish(finishArgs{
+				status:             status,
+				answer:             answer.String(),
+				promptTokens:       usage.PromptTokens,
+				completionTokens:   usage.CompletionTokens,
+				errorCode:          code,
+				answerabilityScore: &score,
+			})
+			return
+		}
+		if ev.Token != nil {
+			tok := *ev.Token
+			answer.WriteString(tok)
+			if err := sse.Event("token", map[string]any{"text": tok}); err != nil {
+				finish(finishArgs{
+					status:             statusCancelled,
+					answer:             answer.String(),
+					promptTokens:       usage.PromptTokens,
+					completionTokens:   usage.CompletionTokens,
+					errorCode:          errCodeCancelled,
+					answerabilityScore: &score,
+				})
+				return
+			}
+			if err := emitNewCitations(); err != nil {
+				finish(finishArgs{
+					status:             statusCancelled,
+					answer:             answer.String(),
+					promptTokens:       usage.PromptTokens,
+					completionTokens:   usage.CompletionTokens,
+					errorCode:          errCodeCancelled,
+					answerabilityScore: &score,
+				})
+				return
+			}
+		}
+		if ev.Done != nil {
+			usage = *ev.Done
+		}
+	}
+
+	if ctx.Err() != nil {
+		finish(finishArgs{
+			status:             statusCancelled,
+			answer:             answer.String(),
+			promptTokens:       usage.PromptTokens,
+			completionTokens:   usage.CompletionTokens,
+			errorCode:          errCodeCancelled,
+			answerabilityScore: &score,
+		})
+		return
+	}
+
+	latency := time.Since(started).Milliseconds()
+	if err := sse.Event("done", map[string]any{
+		"status":              statusCompleted,
+		"prompt_tokens":       usage.PromptTokens,
+		"completion_tokens":   usage.CompletionTokens,
+		"latency_ms":          latency,
+		"answerability_score": decision.AnswerabilityScore,
+		"abstained":           false,
+	}); err != nil {
+		finish(finishArgs{
+			status:             statusCancelled,
+			answer:             answer.String(),
+			promptTokens:       usage.PromptTokens,
+			completionTokens:   usage.CompletionTokens,
+			errorCode:          errCodeCancelled,
+			answerabilityScore: &score,
+		})
+		return
+	}
+	finish(finishArgs{
+		status:             statusCompleted,
+		answer:             answer.String(),
+		promptTokens:       usage.PromptTokens,
+		completionTokens:   usage.CompletionTokens,
+		answerabilityScore: &score,
+	})
+}
+
+func mapQueryErr(err error) (code, message, status string) {
+	switch providers.KindOf(err) {
+	case providers.KindTimeout:
+		return errCodeProviderTimeout, "provider timed out", statusFailed
+	case providers.KindCanceled, providers.KindCancelled:
+		return errCodeCancelled, "cancelled", statusCancelled
+	case providers.KindUnavailable, providers.KindRateLimit:
+		return errCodeProviderUnavailable, "provider unavailable", statusFailed
+	case providers.KindInvalidRequest:
+		return errCodeInvalidRequest, "invalid request", statusFailed
+	default:
+		return errCodeInternal, "internal error", statusFailed
+	}
+}
