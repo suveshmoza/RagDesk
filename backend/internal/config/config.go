@@ -62,8 +62,10 @@ type Config struct {
 	ReconcileEvery              time.Duration
 	ReconcileStuckDeletingAfter time.Duration
 
-	RetrievalEmbedTimeout time.Duration
-	RetrievalTopK         int
+	RetrievalEmbedTimeout       time.Duration
+	RetrievalTopK               int
+	RetrievalHybridRerank       bool
+	RetrievalHybridVectorWeight float64
 }
 
 // BootstrapConfig holds one-time admin bootstrap settings from the environment.
@@ -123,6 +125,8 @@ func Load() (Config, error) {
 		ReconcileStuckDeletingAfter: time.Duration(getenvInt("RECONCILE_STUCK_DELETING_MIN", 10)) * time.Minute,
 		RetrievalEmbedTimeout:       time.Duration(getenvInt("RETRIEVAL_EMBED_TIMEOUT_SEC", 30)) * time.Second,
 		RetrievalTopK:               getenvInt("RETRIEVAL_TOP_K", 8),
+		RetrievalHybridRerank:       getenvBool("RETRIEVAL_HYBRID_RERANK", false),
+		RetrievalHybridVectorWeight: getenvFloat("RETRIEVAL_HYBRID_VECTOR_WEIGHT", 0.7),
 	}
 
 	if v := os.Getenv("SHUTDOWN_TIMEOUT_SEC"); v != "" {
@@ -243,6 +247,9 @@ func (c Config) Validate() error {
 	}
 	if c.RetrievalTopK <= 0 {
 		return fmt.Errorf("RETRIEVAL_TOP_K must be positive")
+	}
+	if c.RetrievalHybridVectorWeight < 0 || c.RetrievalHybridVectorWeight > 1 {
+		return fmt.Errorf("RETRIEVAL_HYBRID_VECTOR_WEIGHT must be between 0 and 1")
 	}
 	if strings.TrimSpace(c.ChunkerVersion) == "" {
 		return fmt.Errorf("CHUNKER_VERSION must not be empty")
@@ -380,6 +387,8 @@ func (c Config) Redacted() map[string]any {
 		"reconcile_stuck_deleting_after": c.ReconcileStuckDeletingAfter.String(),
 		"retrieval_embed_timeout":        c.RetrievalEmbedTimeout.String(),
 		"retrieval_top_k":                c.RetrievalTopK,
+		"retrieval_hybrid_rerank":        c.RetrievalHybridRerank,
+		"retrieval_hybrid_vector_weight": c.RetrievalHybridVectorWeight,
 	}
 }
 
@@ -408,6 +417,18 @@ func getenvInt(key string, fallback int) int {
 		return fallback
 	}
 	n, err := strconv.Atoi(v)
+	if err != nil {
+		return fallback
+	}
+	return n
+}
+
+func getenvFloat(key string, fallback float64) float64 {
+	v, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	n, err := strconv.ParseFloat(v, 64)
 	if err != nil {
 		return fallback
 	}
