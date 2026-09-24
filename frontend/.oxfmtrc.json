@@ -3,7 +3,6 @@
   "singleQuote": true,
   "jsxSingleQuote": true,
   "sortImports": true,
-  "sortPackageJson": true,
   "singleAttributePerLine": true,
   "ignorePatterns": [
     ".next/**",

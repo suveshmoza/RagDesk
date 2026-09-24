@@ -54,7 +54,11 @@ export function useDocument(id: string | null) {
   });
 }
 
-function replaceDocument(list: DocumentList | undefined, id: string, next: (doc: Document) => Document) {
+function replaceDocument(
+  list: DocumentList | undefined,
+  id: string,
+  next: (doc: Document) => Document,
+) {
   if (!list) return list;
   return {
     ...list,
@@ -81,8 +85,9 @@ export function useRetryDocument() {
       const previous = queryClient.getQueriesData<DocumentList>({
         queryKey: queryKeys.documents.lists(),
       });
-      queryClient.setQueriesData<DocumentList>({ queryKey: queryKeys.documents.lists() }, (current) =>
-        replaceDocument(current, id, (doc) => ({ ...doc, status: 'pending' })),
+      queryClient.setQueriesData<DocumentList>(
+        { queryKey: queryKeys.documents.lists() },
+        (current) => replaceDocument(current, id, (doc) => ({ ...doc, status: 'pending' })),
       );
       return { previous };
     },
@@ -107,13 +112,16 @@ export function useDeleteDocument() {
       const previous = queryClient.getQueriesData<DocumentList>({
         queryKey: queryKeys.documents.lists(),
       });
-      queryClient.setQueriesData<DocumentList>({ queryKey: queryKeys.documents.lists() }, (current) => {
-        if (!current) return current;
-        return {
-          ...current,
-          documents: current.documents.filter((doc) => doc.id !== id),
-        };
-      });
+      queryClient.setQueriesData<DocumentList>(
+        { queryKey: queryKeys.documents.lists() },
+        (current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            documents: current.documents.filter((doc) => doc.id !== id),
+          };
+        },
+      );
       return { previous };
     },
     onError: (_err, _id, context) => {
