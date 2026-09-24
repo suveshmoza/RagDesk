@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { Geist, Newsreader } from 'next/font/google';
 
 import { AppShell } from '@/components/AppShell';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { QueryProvider } from '@/lib/query/provider';
 import { cn } from '@/lib/utils';
 
 // oxlint-disable-next-line no-unassigned-import
@@ -28,7 +30,11 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       className={cn('h-full', display.variable, 'font-sans', geist.variable)}
     >
       <body className='min-h-full antialiased'>
-        <AppShell>{children}</AppShell>
+        <TooltipProvider>
+          <QueryProvider>
+            <AppShell>{children}</AppShell>
+          </QueryProvider>
+        </TooltipProvider>
       </body>
     </html>
   );
