@@ -74,6 +74,13 @@ type Config struct {
 	AnswerabilityMinCoverage float64
 	AnswerabilityMinTopScore float64
 	GenerationMaxTokens      int
+
+	// Dashboard aggregation (live product analytics; excludes origin=eval).
+	DashboardMinSample              int
+	DashboardMaxRangeDays           int
+	DashboardLowAnswerability       float64
+	DashboardCostPromptUSDPer1M     float64
+	DashboardCostCompletionUSDPer1M float64
 }
 
 // BootstrapConfig holds one-time admin bootstrap settings from the environment.
@@ -143,6 +150,12 @@ func Load() (Config, error) {
 		AnswerabilityMinCoverage: getenvFloat("ANSWERABILITY_MIN_COVERAGE", 0.15),
 		AnswerabilityMinTopScore: getenvFloat("ANSWERABILITY_MIN_TOP_SCORE", 0.25),
 		GenerationMaxTokens:      getenvInt("GENERATION_MAX_TOKENS", 1024),
+
+		DashboardMinSample:              getenvInt("DASHBOARD_MIN_SAMPLE", 10),
+		DashboardMaxRangeDays:           getenvInt("DASHBOARD_MAX_RANGE_DAYS", 90),
+		DashboardLowAnswerability:       getenvFloat("DASHBOARD_LOW_ANSWERABILITY", 0.35),
+		DashboardCostPromptUSDPer1M:     getenvFloat("DASHBOARD_COST_PROMPT_USD_PER_1M", 0),
+		DashboardCostCompletionUSDPer1M: getenvFloat("DASHBOARD_COST_COMPLETION_USD_PER_1M", 0),
 	}
 
 	if v := os.Getenv("SHUTDOWN_TIMEOUT_SEC"); v != "" {
@@ -288,6 +301,18 @@ func (c Config) Validate() error {
 	if c.GenerationMaxTokens <= 0 {
 		return fmt.Errorf("GENERATION_MAX_TOKENS must be positive")
 	}
+	if c.DashboardMinSample < 1 {
+		return fmt.Errorf("DASHBOARD_MIN_SAMPLE must be >= 1")
+	}
+	if c.DashboardMaxRangeDays < 1 || c.DashboardMaxRangeDays > 366 {
+		return fmt.Errorf("DASHBOARD_MAX_RANGE_DAYS must be between 1 and 366")
+	}
+	if c.DashboardLowAnswerability < 0 || c.DashboardLowAnswerability > 1 {
+		return fmt.Errorf("DASHBOARD_LOW_ANSWERABILITY must be between 0 and 1")
+	}
+	if c.DashboardCostPromptUSDPer1M < 0 || c.DashboardCostCompletionUSDPer1M < 0 {
+		return fmt.Errorf("dashboard cost rates must be >= 0")
+	}
 	if strings.TrimSpace(c.ChunkerVersion) == "" {
 		return fmt.Errorf("CHUNKER_VERSION must not be empty")
 	}
@@ -391,48 +416,53 @@ func (c Config) validateProviders() error {
 // Redacted returns a copy safe for structured logging (no secret material).
 func (c Config) Redacted() map[string]any {
 	return map[string]any{
-		"app_env":                        c.AppEnv,
-		"http_addr":                      c.HTTPAddr,
-		"shutdown_timeout":               c.ShutdownTimeout.String(),
-		"log_level":                      c.LogLevel,
-		"database_url_set":               strings.TrimSpace(c.DatabaseURL) != "",
-		"ready_require_db":               c.ReadyRequireDB,
-		"ready_require_providers":        c.ReadyRequireProviders,
-		"session_secret_set":             strings.TrimSpace(c.SessionSecret) != "",
-		"vector_provider":                c.VectorProvider,
-		"qdrant_url_set":                 strings.TrimSpace(c.QdrantURL) != "",
-		"pinecone_key_set":               strings.TrimSpace(c.PineconeAPIKey) != "",
-		"pinecone_index_set":             strings.TrimSpace(c.PineconeIndex) != "",
-		"pinecone_namespace":             c.PineconeNamespace,
-		"embedding_dimension":            c.EmbeddingDimension,
-		"embedding_provider":             c.EmbeddingProvider,
-		"embedding_model":                c.EmbeddingModel,
-		"llm_provider":                   c.LLMProvider,
-		"llm_model":                      c.LLMModel,
-		"ollama_base_url":                c.OllamaBaseURL,
-		"openai_key_set":                 strings.TrimSpace(c.OpenAIAPIKey) != "",
-		"anthropic_key_set":              strings.TrimSpace(c.AnthropicAPIKey) != "",
-		"max_upload_bytes":               c.MaxUploadBytes,
-		"max_question_chars":             c.MaxQuestionChars,
-		"worker_id_set":                  strings.TrimSpace(c.WorkerID) != "",
-		"chunker_version":                c.ChunkerVersion,
-		"chunk_target_tokens":            c.ChunkTargetTokens,
-		"chunk_max_tokens":               c.ChunkMaxTokens,
-		"chunk_overlap_tokens":           c.ChunkOverlapTokens,
-		"ingest_embed_concurrency":       c.IngestEmbedConcurrency,
-		"reconcile_every":                c.ReconcileEvery.String(),
-		"reconcile_stuck_deleting_after": c.ReconcileStuckDeletingAfter.String(),
-		"retrieval_embed_timeout":        c.RetrievalEmbedTimeout.String(),
-		"retrieval_top_k":                c.RetrievalTopK,
-		"retrieval_hybrid_rerank":        c.RetrievalHybridRerank,
-		"retrieval_hybrid_vector_weight": c.RetrievalHybridVectorWeight,
-		"retrieval_max_context_chunks":   c.RetrievalMaxContextChunks,
-		"retrieval_context_token_budget": c.RetrievalContextTokenBudget,
-		"retrieval_min_vector_score":     c.RetrievalMinVectorScore,
-		"prompt_version":                 c.PromptVersion,
-		"answerability_min_coverage":     c.AnswerabilityMinCoverage,
-		"answerability_min_top_score":    c.AnswerabilityMinTopScore,
-		"generation_max_tokens":          c.GenerationMaxTokens,
+		"app_env":                              c.AppEnv,
+		"http_addr":                            c.HTTPAddr,
+		"shutdown_timeout":                     c.ShutdownTimeout.String(),
+		"log_level":                            c.LogLevel,
+		"database_url_set":                     strings.TrimSpace(c.DatabaseURL) != "",
+		"ready_require_db":                     c.ReadyRequireDB,
+		"ready_require_providers":              c.ReadyRequireProviders,
+		"session_secret_set":                   strings.TrimSpace(c.SessionSecret) != "",
+		"vector_provider":                      c.VectorProvider,
+		"qdrant_url_set":                       strings.TrimSpace(c.QdrantURL) != "",
+		"pinecone_key_set":                     strings.TrimSpace(c.PineconeAPIKey) != "",
+		"pinecone_index_set":                   strings.TrimSpace(c.PineconeIndex) != "",
+		"pinecone_namespace":                   c.PineconeNamespace,
+		"embedding_dimension":                  c.EmbeddingDimension,
+		"embedding_provider":                   c.EmbeddingProvider,
+		"embedding_model":                      c.EmbeddingModel,
+		"llm_provider":                         c.LLMProvider,
+		"llm_model":                            c.LLMModel,
+		"ollama_base_url":                      c.OllamaBaseURL,
+		"openai_key_set":                       strings.TrimSpace(c.OpenAIAPIKey) != "",
+		"anthropic_key_set":                    strings.TrimSpace(c.AnthropicAPIKey) != "",
+		"max_upload_bytes":                     c.MaxUploadBytes,
+		"max_question_chars":                   c.MaxQuestionChars,
+		"worker_id_set":                        strings.TrimSpace(c.WorkerID) != "",
+		"chunker_version":                      c.ChunkerVersion,
+		"chunk_target_tokens":                  c.ChunkTargetTokens,
+		"chunk_max_tokens":                     c.ChunkMaxTokens,
+		"chunk_overlap_tokens":                 c.ChunkOverlapTokens,
+		"ingest_embed_concurrency":             c.IngestEmbedConcurrency,
+		"reconcile_every":                      c.ReconcileEvery.String(),
+		"reconcile_stuck_deleting_after":       c.ReconcileStuckDeletingAfter.String(),
+		"retrieval_embed_timeout":              c.RetrievalEmbedTimeout.String(),
+		"retrieval_top_k":                      c.RetrievalTopK,
+		"retrieval_hybrid_rerank":              c.RetrievalHybridRerank,
+		"retrieval_hybrid_vector_weight":       c.RetrievalHybridVectorWeight,
+		"retrieval_max_context_chunks":         c.RetrievalMaxContextChunks,
+		"retrieval_context_token_budget":       c.RetrievalContextTokenBudget,
+		"retrieval_min_vector_score":           c.RetrievalMinVectorScore,
+		"prompt_version":                       c.PromptVersion,
+		"answerability_min_coverage":           c.AnswerabilityMinCoverage,
+		"answerability_min_top_score":          c.AnswerabilityMinTopScore,
+		"generation_max_tokens":                c.GenerationMaxTokens,
+		"dashboard_min_sample":                 c.DashboardMinSample,
+		"dashboard_max_range_days":             c.DashboardMaxRangeDays,
+		"dashboard_low_answerability":          c.DashboardLowAnswerability,
+		"dashboard_cost_prompt_usd_per_1m":     c.DashboardCostPromptUSDPer1M,
+		"dashboard_cost_completion_usd_per_1m": c.DashboardCostCompletionUSDPer1M,
 	}
 }
 

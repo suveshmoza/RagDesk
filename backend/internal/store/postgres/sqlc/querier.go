@@ -20,6 +20,13 @@ type Querier interface {
 	CreateQuery(ctx context.Context, arg CreateQueryParams) (Query, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	// Daily buckets in the operator timezone (tz name passed as text).
+	DashboardLiveFeedbackSeries(ctx context.Context, arg DashboardLiveFeedbackSeriesParams) ([]DashboardLiveFeedbackSeriesRow, error)
+	DashboardLiveFeedbackTotals(ctx context.Context, arg DashboardLiveFeedbackTotalsParams) (DashboardLiveFeedbackTotalsRow, error)
+	// Groups negative feedback on low-answerability or abstained live queries.
+	DashboardLiveKnowledgeGaps(ctx context.Context, arg DashboardLiveKnowledgeGapsParams) ([]DashboardLiveKnowledgeGapsRow, error)
+	// Live (non-eval) query aggregates for an org over [from, to).
+	DashboardLiveSummary(ctx context.Context, arg DashboardLiveSummaryParams) (DashboardLiveSummaryRow, error)
 	DeadLetterIngestionJob(ctx context.Context, arg DeadLetterIngestionJobParams) (int64, error)
 	DeleteChunksByDocument(ctx context.Context, arg DeleteChunksByDocumentParams) error
 	DeleteDocument(ctx context.Context, arg DeleteDocumentParams) (int64, error)

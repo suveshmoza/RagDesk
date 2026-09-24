@@ -13,6 +13,7 @@ sql:
       - "migrations/000008_create_feedback_table.up.sql"
       - "migrations/000009_create_ingestion_jobs_table.up.sql"
       - "migrations/000010_create_evals_table.up.sql"
+      - "migrations/000014_dashboard_aggregates.up.sql"
     gen:
       go:
         package: "sqlc"

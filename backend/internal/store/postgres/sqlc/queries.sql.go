@@ -14,20 +14,21 @@ import (
 const createQuery = `-- name: CreateQuery :one
 INSERT INTO queries (
   org_id, user_id, origin, question, status,
-  llm_provider, llm_model, prompt_version
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at
+  llm_provider, llm_model, prompt_version, question_fingerprint
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at, abstained, question_fingerprint
 `
 
 type CreateQueryParams struct {
-	OrgID         uuid.UUID
-	UserID        uuid.UUID
-	Origin        string
-	Question      string
-	Status        string
-	LlmProvider   string
-	LlmModel      string
-	PromptVersion string
+	OrgID               uuid.UUID
+	UserID              uuid.UUID
+	Origin              string
+	Question            string
+	Status              string
+	LlmProvider         string
+	LlmModel            string
+	PromptVersion       string
+	QuestionFingerprint string
 }
 
 func (q *Queries) CreateQuery(ctx context.Context, arg CreateQueryParams) (Query, error) {
@@ -40,6 +41,7 @@ func (q *Queries) CreateQuery(ctx context.Context, arg CreateQueryParams) (Query
 		arg.LlmProvider,
 		arg.LlmModel,
 		arg.PromptVersion,
+		arg.QuestionFingerprint,
 	)
 	var i Query
 	err := row.Scan(
@@ -59,6 +61,8 @@ func (q *Queries) CreateQuery(ctx context.Context, arg CreateQueryParams) (Query
 		&i.AnswerabilityScore,
 		&i.ErrorCode,
 		&i.CreatedAt,
+		&i.Abstained,
+		&i.QuestionFingerprint,
 	)
 	return i, err
 }
@@ -71,7 +75,8 @@ UPDATE queries SET
   completion_tokens = $6,
   latency_ms = $7,
   answerability_score = $8,
-  error_code = $9
+  error_code = $9,
+  abstained = $10
 WHERE org_id = $1 AND id = $2 AND status = 'streaming'
 `
 
@@ -85,6 +90,7 @@ type FinishQueryParams struct {
 	LatencyMs          *int32
 	AnswerabilityScore *float64
 	ErrorCode          *string
+	Abstained          bool
 }
 
 func (q *Queries) FinishQuery(ctx context.Context, arg FinishQueryParams) (int64, error) {
@@ -98,6 +104,7 @@ func (q *Queries) FinishQuery(ctx context.Context, arg FinishQueryParams) (int64
 		arg.LatencyMs,
 		arg.AnswerabilityScore,
 		arg.ErrorCode,
+		arg.Abstained,
 	)
 	if err != nil {
 		return 0, err
@@ -106,7 +113,7 @@ func (q *Queries) FinishQuery(ctx context.Context, arg FinishQueryParams) (int64
 }
 
 const getQuery = `-- name: GetQuery :one
-SELECT id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at FROM queries
+SELECT id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at, abstained, question_fingerprint FROM queries
 WHERE org_id = $1 AND id = $2
 `
 
@@ -135,6 +142,8 @@ func (q *Queries) GetQuery(ctx context.Context, arg GetQueryParams) (Query, erro
 		&i.AnswerabilityScore,
 		&i.ErrorCode,
 		&i.CreatedAt,
+		&i.Abstained,
+		&i.QuestionFingerprint,
 	)
 	return i, err
 }

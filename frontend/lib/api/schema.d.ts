@@ -119,6 +119,90 @@ export interface paths {
       };
     };
   };
+  "/api/v1/dashboard/summary": {
+    /**
+     * Live dashboard summary aggregates 
+     * @description Organization-scoped live (non-eval) aggregates for the selected date range.
+     * Rate fields are null when the denominator is below `min_sample` so empty or
+     * tiny datasets are not misleading. Cost estimates use configured USD/1M rates
+     * (typically 0 for local providers).
+     */
+    get: {
+      /**
+       * Live dashboard summary aggregates 
+       * @description Organization-scoped live (non-eval) aggregates for the selected date range.
+       * Rate fields are null when the denominator is below `min_sample` so empty or
+       * tiny datasets are not misleading. Cost estimates use configured USD/1M rates
+       * (typically 0 for local providers).
+       */
+      responses: {
+        /** @description Summary metrics with explicit numerators/denominators */
+        200: {
+          content: {
+            "application/json": components["schemas"]["DashboardSummary"];
+          };
+        };
+        400: components["responses"]["BadRequest"];
+        401: components["responses"]["Unauthorized"];
+      };
+    };
+  };
+  "/api/v1/dashboard/feedback-series": {
+    /**
+     * Daily thumbs feedback time series 
+     * @description Daily buckets of live feedback in the operator timezone. Per-bucket
+     * `thumbs_up_rate` is null until `rated_count` meets `min_sample`.
+     */
+    get: {
+      /**
+       * Daily thumbs feedback time series 
+       * @description Daily buckets of live feedback in the operator timezone. Per-bucket
+       * `thumbs_up_rate` is null until `rated_count` meets `min_sample`.
+       */
+      responses: {
+        /** @description Feedback series */
+        200: {
+          content: {
+            "application/json": components["schemas"]["DashboardFeedbackSeries"];
+          };
+        };
+        400: components["responses"]["BadRequest"];
+        401: components["responses"]["Unauthorized"];
+      };
+    };
+  };
+  "/api/v1/dashboard/knowledge-gaps": {
+    /**
+     * Knowledge-gap clusters from negative feedback 
+     * @description Groups low-answerability or abstained live queries that received thumbs-down
+     * feedback by privacy-conscious question fingerprint. Raw `example_question`
+     * is included only for admins; members see fingerprints and counts only.
+     */
+    get: {
+      /**
+       * Knowledge-gap clusters from negative feedback 
+       * @description Groups low-answerability or abstained live queries that received thumbs-down
+       * feedback by privacy-conscious question fingerprint. Raw `example_question`
+       * is included only for admins; members see fingerprints and counts only.
+       */
+      parameters: {
+        query: {
+          limit?: number;
+          offset?: number;
+        };
+      };
+      responses: {
+        /** @description Knowledge gaps page */
+        200: {
+          content: {
+            "application/json": components["schemas"]["DashboardKnowledgeGaps"];
+          };
+        };
+        400: components["responses"]["BadRequest"];
+        401: components["responses"]["Unauthorized"];
+      };
+    };
+  };
   "/api/v1/admin/documents": {
     /** List documents (admin) */
     get: {
@@ -292,6 +376,94 @@ export interface components {
       rating: -1 | 1;
       comment?: string;
     };
+    DashboardRange: {
+      /** Format: date-time */
+      from: string;
+      /** Format: date-time */
+      to: string;
+      tz: string;
+    };
+    DashboardSummary: {
+      range: components["schemas"]["DashboardRange"];
+      /** Format: date-time */
+      generated_at: string;
+      min_sample: number;
+      privacy: {
+        excludes_eval_origin: boolean;
+        note?: string;
+      };
+      query_volume: {
+        total: number;
+        completed: number;
+        failed: number;
+        cancelled: number;
+        streaming: number;
+        abstained: number;
+        answered: number;
+      };
+      feedback: {
+        rated_count: number;
+        thumbs_up: number;
+        thumbs_down: number;
+        /** @description Null when rated_count < min_sample */
+        thumbs_up_rate?: number | null;
+        sufficient_sample: boolean;
+      };
+      abstention: {
+        completed_count: number;
+        abstained_count: number;
+        abstention_rate?: number | null;
+        sufficient_sample: boolean;
+      };
+      latency: {
+        sample_count: number;
+        p50_ms?: number | null;
+        p95_ms?: number | null;
+        avg_ms?: number | null;
+      };
+      cost_estimate: {
+        prompt_tokens: number;
+        completion_tokens: number;
+        estimated_usd: number;
+        prompt_usd_per_1m?: number;
+        completion_usd_per_1m?: number;
+        note?: string;
+      };
+    };
+    DashboardFeedbackSeries: {
+      range: components["schemas"]["DashboardRange"];
+      /** @enum {string} */
+      bucket: "day";
+      min_sample: number;
+      points: ({
+          /** Format: date-time */
+          bucket_start: string;
+          rated_count: number;
+          thumbs_up: number;
+          thumbs_down: number;
+          thumbs_up_rate?: number | null;
+          sufficient_sample: boolean;
+        })[];
+    };
+    DashboardKnowledgeGaps: {
+      range: components["schemas"]["DashboardRange"];
+      items: ({
+          fingerprint: string;
+          query_count: number;
+          thumbs_down: number;
+          abstained_count: number;
+          avg_answerability: number;
+          /** Format: date-time */
+          last_seen_at: string;
+          /** @description Present only for admin callers */
+          example_question?: string;
+        })[];
+      next_offset?: number;
+      privacy: {
+        raw_questions_admin_only: boolean;
+        note?: string;
+      };
+    };
     Document: {
       /** Format: uuid */
       id: string;
@@ -416,6 +588,18 @@ export interface components {
   parameters: {
     DocumentID: string;
     QueryID: string;
+    /**
+     * @description Range start. RFC3339 or YYYY-MM-DD (interpreted in `tz` as local midnight).
+     * Defaults with `to` to the last 7 days ending now.
+     */
+    DashboardFrom: string;
+    /**
+     * @description Range end. RFC3339 or YYYY-MM-DD (date-only is exclusive end-of-day in `tz`,
+     * i.e. start of the next local day). Defaults to now when omitted with `from`.
+     */
+    DashboardTo: string;
+    /** @description IANA timezone for date-only bounds and daily buckets (default UTC) */
+    DashboardTZ: string;
   };
   requestBodies: never;
   headers: never;

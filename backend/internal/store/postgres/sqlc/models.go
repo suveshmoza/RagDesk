@@ -119,22 +119,24 @@ type Organization struct {
 }
 
 type Query struct {
-	ID                 uuid.UUID
-	OrgID              uuid.UUID
-	UserID             uuid.UUID
-	Origin             string
-	Question           string
-	Answer             *string
-	Status             string
-	LlmProvider        string
-	LlmModel           string
-	PromptVersion      string
-	PromptTokens       int32
-	CompletionTokens   int32
-	LatencyMs          *int32
-	AnswerabilityScore *float64
-	ErrorCode          *string
-	CreatedAt          time.Time
+	ID                  uuid.UUID
+	OrgID               uuid.UUID
+	UserID              uuid.UUID
+	Origin              string
+	Question            string
+	Answer              *string
+	Status              string
+	LlmProvider         string
+	LlmModel            string
+	PromptVersion       string
+	PromptTokens        int32
+	CompletionTokens    int32
+	LatencyMs           *int32
+	AnswerabilityScore  *float64
+	ErrorCode           *string
+	CreatedAt           time.Time
+	Abstained           bool
+	QuestionFingerprint string
 }
 
 type QueryRetrieval struct {

@@ -44,6 +44,9 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(db, handleRetryDocument(db)))
 	mux.Handle("POST /api/v1/queries", authMutatingStack(db, handleCreateQuery(cfg, log, db, pipeline, queryLimiter)))
 	mux.Handle("PUT /api/v1/queries/{id}/feedback", authMutatingStack(db, handleUpsertFeedback(db, feedbackLimiter)))
+	mux.Handle("GET /api/v1/dashboard/summary", authStack(db, handleDashboardSummary(cfg, db)))
+	mux.Handle("GET /api/v1/dashboard/feedback-series", authStack(db, handleDashboardFeedbackSeries(cfg, db)))
+	mux.Handle("GET /api/v1/dashboard/knowledge-gaps", authStack(db, handleDashboardKnowledgeGaps(cfg, db)))
 	return requestIDMiddleware(log, mux)
 }
 

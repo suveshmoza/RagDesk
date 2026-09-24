@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: RagDesk API
-  version: 0.8.0
+  version: 0.9.0
   description: |
-    Phase 8 API for the RagDesk UI (cookie session auth).
+    Phase 9 API for the RagDesk UI (cookie session auth).
 
     Browser clients should call the API same-origin via the Next.js `/api` rewrite
     proxy so HttpOnly session cookies work with SameSite=Lax.
@@ -11,6 +11,9 @@ info:
     Retry/reconnect: each POST /api/v1/queries creates a new query row. Clients must
     not auto-retry after receiving a `meta` event. Citations: only selected-context
     chunk IDs become `citation` events; titles/snippets come from Postgres.
+
+    Dashboard aggregates exclude `origin=eval` and null out rates below `min_sample`.
+    Raw question text on knowledge-gap rows is admin-only.
 servers:
   - url: http://localhost:8080
 security:
@@ -137,6 +140,88 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/dashboard/summary:
+    get:
+      summary: Live dashboard summary aggregates
+      description: |
+        Organization-scoped live (non-eval) aggregates for the selected date range.
+        Rate fields are null when the denominator is below `min_sample` so empty or
+        tiny datasets are not misleading. Cost estimates use configured USD/1M rates
+        (typically 0 for local providers).
+      tags: [dashboard]
+      parameters:
+        - $ref: "#/components/parameters/DashboardFrom"
+        - $ref: "#/components/parameters/DashboardTo"
+        - $ref: "#/components/parameters/DashboardTZ"
+      responses:
+        "200":
+          description: Summary metrics with explicit numerators/denominators
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/dashboard/feedback-series:
+    get:
+      summary: Daily thumbs feedback time series
+      description: |
+        Daily buckets of live feedback in the operator timezone. Per-bucket
+        `thumbs_up_rate` is null until `rated_count` meets `min_sample`.
+      tags: [dashboard]
+      parameters:
+        - $ref: "#/components/parameters/DashboardFrom"
+        - $ref: "#/components/parameters/DashboardTo"
+        - $ref: "#/components/parameters/DashboardTZ"
+      responses:
+        "200":
+          description: Feedback series
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardFeedbackSeries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/dashboard/knowledge-gaps:
+    get:
+      summary: Knowledge-gap clusters from negative feedback
+      description: |
+        Groups low-answerability or abstained live queries that received thumbs-down
+        feedback by privacy-conscious question fingerprint. Raw `example_question`
+        is included only for admins; members see fingerprints and counts only.
+      tags: [dashboard]
+      parameters:
+        - $ref: "#/components/parameters/DashboardFrom"
+        - $ref: "#/components/parameters/DashboardTo"
+        - $ref: "#/components/parameters/DashboardTZ"
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Knowledge gaps page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardKnowledgeGaps"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/v1/admin/documents:
     get:
       summary: List documents (admin)
@@ -321,6 +406,29 @@ components:
       schema:
         type: string
         format: uuid
+    DashboardFrom:
+      in: query
+      name: from
+      description: |
+        Range start. RFC3339 or YYYY-MM-DD (interpreted in `tz` as local midnight).
+        Defaults with `to` to the last 7 days ending now.
+      schema:
+        type: string
+    DashboardTo:
+      in: query
+      name: to
+      description: |
+        Range end. RFC3339 or YYYY-MM-DD (date-only is exclusive end-of-day in `tz`,
+        i.e. start of the next local day). Defaults to now when omitted with `from`.
+      schema:
+        type: string
+    DashboardTZ:
+      in: query
+      name: tz
+      description: IANA timezone for date-only bounds and daily buckets (default UTC)
+      schema:
+        type: string
+        default: UTC
   schemas:
     Error:
       type: object
@@ -400,6 +508,163 @@ components:
           enum: [-1, 1]
         comment:
           type: string
+    DashboardRange:
+      type: object
+      required: [from, to, tz]
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        tz:
+          type: string
+    DashboardSummary:
+      type: object
+      required:
+        [
+          range,
+          generated_at,
+          min_sample,
+          privacy,
+          query_volume,
+          feedback,
+          abstention,
+          latency,
+          cost_estimate,
+        ]
+      properties:
+        range:
+          $ref: "#/components/schemas/DashboardRange"
+        generated_at:
+          type: string
+          format: date-time
+        min_sample:
+          type: integer
+        privacy:
+          type: object
+          required: [excludes_eval_origin]
+          properties:
+            excludes_eval_origin:
+              type: boolean
+            note:
+              type: string
+        query_volume:
+          type: object
+          required: [total, completed, failed, cancelled, streaming, abstained, answered]
+          properties:
+            total: { type: integer }
+            completed: { type: integer }
+            failed: { type: integer }
+            cancelled: { type: integer }
+            streaming: { type: integer }
+            abstained: { type: integer }
+            answered: { type: integer }
+        feedback:
+          type: object
+          required: [rated_count, thumbs_up, thumbs_down, sufficient_sample]
+          properties:
+            rated_count: { type: integer }
+            thumbs_up: { type: integer }
+            thumbs_down: { type: integer }
+            thumbs_up_rate:
+              type: number
+              nullable: true
+              description: Null when rated_count < min_sample
+            sufficient_sample: { type: boolean }
+        abstention:
+          type: object
+          required: [completed_count, abstained_count, sufficient_sample]
+          properties:
+            completed_count: { type: integer }
+            abstained_count: { type: integer }
+            abstention_rate:
+              type: number
+              nullable: true
+            sufficient_sample: { type: boolean }
+        latency:
+          type: object
+          required: [sample_count]
+          properties:
+            sample_count: { type: integer }
+            p50_ms: { type: number, nullable: true }
+            p95_ms: { type: number, nullable: true }
+            avg_ms: { type: number, nullable: true }
+        cost_estimate:
+          type: object
+          required: [prompt_tokens, completion_tokens, estimated_usd]
+          properties:
+            prompt_tokens: { type: integer }
+            completion_tokens: { type: integer }
+            estimated_usd: { type: number }
+            prompt_usd_per_1m: { type: number }
+            completion_usd_per_1m: { type: number }
+            note: { type: string }
+    DashboardFeedbackSeries:
+      type: object
+      required: [range, bucket, min_sample, points]
+      properties:
+        range:
+          $ref: "#/components/schemas/DashboardRange"
+        bucket:
+          type: string
+          enum: [day]
+        min_sample:
+          type: integer
+        points:
+          type: array
+          items:
+            type: object
+            required: [bucket_start, rated_count, thumbs_up, thumbs_down, sufficient_sample]
+            properties:
+              bucket_start:
+                type: string
+                format: date-time
+              rated_count: { type: integer }
+              thumbs_up: { type: integer }
+              thumbs_down: { type: integer }
+              thumbs_up_rate: { type: number, nullable: true }
+              sufficient_sample: { type: boolean }
+    DashboardKnowledgeGaps:
+      type: object
+      required: [range, items, privacy]
+      properties:
+        range:
+          $ref: "#/components/schemas/DashboardRange"
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                fingerprint,
+                query_count,
+                thumbs_down,
+                abstained_count,
+                avg_answerability,
+                last_seen_at,
+              ]
+            properties:
+              fingerprint: { type: string }
+              query_count: { type: integer }
+              thumbs_down: { type: integer }
+              abstained_count: { type: integer }
+              avg_answerability: { type: number }
+              last_seen_at:
+                type: string
+                format: date-time
+              example_question:
+                type: string
+                description: Present only for admin callers
+        next_offset:
+          type: integer
+        privacy:
+          type: object
+          required: [raw_questions_admin_only]
+          properties:
+            raw_questions_admin_only: { type: boolean }
+            note: { type: string }
     Document:
       type: object
       required:

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/dashboard"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
@@ -92,14 +93,15 @@ func handleCreateQuery(cfg config.Config, log *slog.Logger, db *postgres.Store, 
 		}
 
 		qrow, err := db.CreateQuery(r.Context(), postgres.CreateQueryParams{
-			OrgID:         ac.OrgID,
-			UserID:        ac.UserID,
-			Origin:        queryOriginLive,
-			Question:      question,
-			Status:        statusStreaming,
-			LlmProvider:   info.Provider,
-			LlmModel:      info.Model,
-			PromptVersion: promptVersion,
+			OrgID:               ac.OrgID,
+			UserID:              ac.UserID,
+			Origin:              queryOriginLive,
+			Question:            question,
+			Status:              statusStreaming,
+			LlmProvider:         info.Provider,
+			LlmModel:            info.Model,
+			PromptVersion:       promptVersion,
+			QuestionFingerprint: dashboard.QuestionFingerprint(question),
 		})
 		if err != nil {
 			if log != nil {
@@ -131,6 +133,7 @@ type finishArgs struct {
 	completionTokens   int
 	answerabilityScore *float64
 	errorCode          string
+	abstained          bool
 	started            time.Time
 }
 
@@ -157,6 +160,7 @@ func finishQuerySafe(ctx context.Context, db *postgres.Store, queryID, orgID uui
 		LatencyMs:          &latency,
 		AnswerabilityScore: a.answerabilityScore,
 		ErrorCode:          errCode,
+		Abstained:          a.abstained,
 	})
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
@@ -243,6 +247,7 @@ func runQueryStream(
 			status:             statusCancelled,
 			errorCode:          errCodeCancelled,
 			answerabilityScore: &score,
+			abstained:          decision.Abstained,
 		})
 		return
 	}
@@ -254,6 +259,7 @@ func runQueryStream(
 				answer:             decision.Message,
 				errorCode:          errCodeCancelled,
 				answerabilityScore: &score,
+				abstained:          true,
 			})
 			return
 		}
@@ -274,6 +280,7 @@ func runQueryStream(
 				answer:             decision.Message,
 				errorCode:          errCodeCancelled,
 				answerabilityScore: &score,
+				abstained:          true,
 			})
 			return
 		}
@@ -281,6 +288,7 @@ func runQueryStream(
 			status:             statusCompleted,
 			answer:             decision.Message,
 			answerabilityScore: &score,
+			abstained:          true,
 		})
 		return
 	}
