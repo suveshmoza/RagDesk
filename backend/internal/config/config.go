@@ -63,6 +63,7 @@ type Config struct {
 	ReconcileStuckDeletingAfter time.Duration
 
 	RetrievalEmbedTimeout time.Duration
+	RetrievalTopK         int
 }
 
 // BootstrapConfig holds one-time admin bootstrap settings from the environment.
@@ -121,6 +122,7 @@ func Load() (Config, error) {
 		ReconcileEvery:              time.Duration(getenvInt("RECONCILE_EVERY_SEC", 30)) * time.Second,
 		ReconcileStuckDeletingAfter: time.Duration(getenvInt("RECONCILE_STUCK_DELETING_MIN", 10)) * time.Minute,
 		RetrievalEmbedTimeout:       time.Duration(getenvInt("RETRIEVAL_EMBED_TIMEOUT_SEC", 30)) * time.Second,
+		RetrievalTopK:               getenvInt("RETRIEVAL_TOP_K", 8),
 	}
 
 	if v := os.Getenv("SHUTDOWN_TIMEOUT_SEC"); v != "" {
@@ -238,6 +240,9 @@ func (c Config) Validate() error {
 	}
 	if c.RetrievalEmbedTimeout <= 0 {
 		return fmt.Errorf("RETRIEVAL_EMBED_TIMEOUT_SEC must be positive")
+	}
+	if c.RetrievalTopK <= 0 {
+		return fmt.Errorf("RETRIEVAL_TOP_K must be positive")
 	}
 	if strings.TrimSpace(c.ChunkerVersion) == "" {
 		return fmt.Errorf("CHUNKER_VERSION must not be empty")
@@ -374,6 +379,7 @@ func (c Config) Redacted() map[string]any {
 		"reconcile_every":                c.ReconcileEvery.String(),
 		"reconcile_stuck_deleting_after": c.ReconcileStuckDeletingAfter.String(),
 		"retrieval_embed_timeout":        c.RetrievalEmbedTimeout.String(),
+		"retrieval_top_k":                c.RetrievalTopK,
 	}
 }
 
