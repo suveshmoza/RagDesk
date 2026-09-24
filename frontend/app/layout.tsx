@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import { Newsreader, Public_Sans, Geist } from 'next/font/google';
+import { Geist, Newsreader } from 'next/font/google';
 
 import { AppShell } from '@/components/AppShell';
-
-import './globals.css';
 import { cn } from '@/lib/utils';
+
+// oxlint-disable-next-line no-unassigned-import
+import './globals.css';
 
 const display = Newsreader({
   variable: '--font-display',
