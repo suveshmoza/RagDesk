@@ -5,4 +5,5 @@ services:
     # Dev override keeps images for now; prefer `go run` on the host during early phases.
   frontend:
     environment:
-      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
+      NEXT_PUBLIC_API_BASE_URL: ""
+      API_PROXY_TARGET: http://api:8080

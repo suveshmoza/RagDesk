@@ -112,11 +112,17 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
+        # Must stay empty: browser calls same-origin /api (rewritten to api:8080).
+        # Do not pass host NEXT_PUBLIC_API_BASE_URL — it causes CORS to :8080.
+        NEXT_PUBLIC_API_BASE_URL: ""
+        API_PROXY_TARGET: http://api:8080
     restart: unless-stopped
     stop_grace_period: 15s
     environment:
-      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}
+      # Browser uses same-origin /api; container must reach the api service by Docker DNS.
+      # Do not pass host .env API_PROXY_TARGET=localhost here — that breaks the proxy.
+      NEXT_PUBLIC_API_BASE_URL: ""
+      API_PROXY_TARGET: http://api:8080
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     networks: [ragdesk]

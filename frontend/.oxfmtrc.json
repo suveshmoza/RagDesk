@@ -5,5 +5,13 @@
   "sortImports": true,
   "sortPackageJson": true,
   "singleAttributePerLine": true,
-  "ignorePatterns": [".next/**", "out/**", "build/**", "coverage/**", "pnpm-lock.yaml"]
+  "ignorePatterns": [
+    ".next/**",
+    "out/**",
+    "build/**",
+    "coverage/**",
+    "pnpm-lock.yaml",
+    "lib/api/schema.d.ts",
+    "lib/api/schema.generated.d.ts"
+  ]
 }

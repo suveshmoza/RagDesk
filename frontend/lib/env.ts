@@ -11,11 +11,16 @@ function required(name: string, value: string | undefined): string {
   return value;
 }
 
-/** Values safe to expose to the browser. */
+/**
+ * Values safe to expose to the browser.
+ * Empty `apiBaseUrl` means same-origin (Next.js rewrites `/api` → Go API).
+ */
 export function getPublicEnv() {
-  return {
-    apiBaseUrl: process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, '') || 'http://localhost:8080',
-  };
+  const raw = process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (raw === undefined || raw.trim() === '') {
+    return { apiBaseUrl: '' };
+  }
+  return { apiBaseUrl: raw.replace(/\/$/, '') };
 }
 
 /**
@@ -25,7 +30,7 @@ export function getPublicEnv() {
 export function getServerEnv() {
   return {
     ...getPublicEnv(),
-    // Reserved for Phase 2+ session/proxy secrets. Present so the boundary exists now.
+    apiProxyTarget: (process.env.API_PROXY_TARGET || 'http://localhost:8080').replace(/\/$/, ''),
     sessionSecret: process.env.SESSION_SECRET,
   };
 }

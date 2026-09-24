@@ -19,8 +19,11 @@ WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 
-ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+ARG NEXT_PUBLIC_API_BASE_URL=
+# Rewrites are evaluated at build time — bake the Docker service DNS name here.
+ARG API_PROXY_TARGET=http://api:8080
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
+ENV API_PROXY_TARGET=$API_PROXY_TARGET
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 

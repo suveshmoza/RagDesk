@@ -1,22 +1,70 @@
 openapi: 3.0.3
 info:
   title: RagDesk API
-  version: 0.7.4
+  version: 0.8.0
   description: |
-    Phase 7.4 query streaming with citation validation (cookie session auth).
+    Phase 8 API for the RagDesk UI (cookie session auth).
 
-    Retry/reconnect: each POST /api/v1/queries creates a new query row and starts
-    a new generation. Clients must not auto-retry after receiving a `meta` event
-    (a `query_id` was already allocated). There is no stream resume; reconnecting
-    means submitting a new question.
+    Browser clients should call the API same-origin via the Next.js `/api` rewrite
+    proxy so HttpOnly session cookies work with SameSite=Lax.
 
-    Citations: only chunk IDs in the selected retrieval context become `citation`
-    events. Fabricated IDs are discarded; title/heading/snippet come from Postgres.
+    Retry/reconnect: each POST /api/v1/queries creates a new query row. Clients must
+    not auto-retry after receiving a `meta` event. Citations: only selected-context
+    chunk IDs become `citation` events; titles/snippets come from Postgres.
 servers:
   - url: http://localhost:8080
 security:
   - cookieAuth: []
 paths:
+  /api/v1/auth/login:
+    post:
+      summary: Log in with org slug, email, and password
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Session cookies set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/auth/me:
+    get:
+      summary: Current user and organization
+      tags: [auth]
+      responses:
+        "200":
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/logout:
+    post:
+      summary: End session
+      tags: [auth]
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      responses:
+        "204":
+          description: Logged out
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/queries:
     post:
       summary: Ask a question (typed SSE stream)
@@ -43,32 +91,6 @@ paths:
             text/event-stream:
               schema:
                 type: string
-              examples:
-                meta:
-                  summary: meta event
-                  value: |
-                    event: meta
-                    data: {"seq":1,"query_id":"...","prompt_version":"grounded-v1","abstained":false,"answerability_score":0.6,"context_coverage":0.4,"selected_count":2}
-                token:
-                  summary: token event
-                  value: |
-                    event: token
-                    data: {"seq":2,"text":"Hello"}
-                citation:
-                  summary: citation event
-                  value: |
-                    event: citation
-                    data: {"seq":3,"chunk_id":"...","document_id":"...","title":"Policy","heading_path":"Refunds","snippet":"..."}
-                done:
-                  summary: done event
-                  value: |
-                    event: done
-                    data: {"seq":4,"status":"completed","prompt_tokens":10,"completion_tokens":20,"latency_ms":123,"answerability_score":0.6,"abstained":false}
-                error:
-                  summary: error event
-                  value: |
-                    event: error
-                    data: {"seq":5,"code":"provider_timeout","message":"provider timed out"}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -83,6 +105,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/queries/{id}/feedback:
+    put:
+      summary: Upsert feedback for a query
+      tags: [queries]
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/QueryID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackRequest"
+      responses:
+        "200":
+          description: Feedback stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/admin/documents:
     get:
       summary: List documents (admin)
@@ -260,6 +314,13 @@ components:
       schema:
         type: string
         format: uuid
+    QueryID:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
   schemas:
     Error:
       type: object
@@ -270,6 +331,75 @@ components:
         document_id:
           type: string
           format: uuid
+    User:
+      type: object
+      required: [id, email, role, org_id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        role:
+          type: string
+          enum: [admin, member]
+        org_id:
+          type: string
+          format: uuid
+    LoginRequest:
+      type: object
+      required: [org_slug, email, password]
+      properties:
+        org_slug:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+    LoginResponse:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+    MeResponse:
+      type: object
+      required: [user, org]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        org:
+          type: object
+          required: [slug, name]
+          properties:
+            slug:
+              type: string
+            name:
+              type: string
+    FeedbackRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          enum: [-1, 1]
+        comment:
+          type: string
+          maxLength: 2000
+    FeedbackResponse:
+      type: object
+      required: [query_id, rating]
+      properties:
+        query_id:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          enum: [-1, 1]
+        comment:
+          type: string
     Document:
       type: object
       required:
