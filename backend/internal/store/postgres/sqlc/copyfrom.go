@@ -51,3 +51,40 @@ func (r iteratorForInsertChunks) Err() error {
 func (q *Queries) InsertChunks(ctx context.Context, arg []InsertChunksParams) (int64, error) {
 	return q.db.CopyFrom(ctx, []string{"chunks"}, []string{"id", "org_id", "document_id", "vector_id", "content", "content_hash", "token_count", "heading_path", "chunk_index", "chunker_version", "embedding_provider", "embedding_model"}, &iteratorForInsertChunks{rows: arg})
 }
+
+// iteratorForInsertQueryRetrievals implements pgx.CopyFromSource.
+type iteratorForInsertQueryRetrievals struct {
+	rows                 []InsertQueryRetrievalsParams
+	skippedFirstNextCall bool
+}
+
+func (r *iteratorForInsertQueryRetrievals) Next() bool {
+	if len(r.rows) == 0 {
+		return false
+	}
+	if !r.skippedFirstNextCall {
+		r.skippedFirstNextCall = true
+		return true
+	}
+	r.rows = r.rows[1:]
+	return len(r.rows) > 0
+}
+
+func (r iteratorForInsertQueryRetrievals) Values() ([]interface{}, error) {
+	return []interface{}{
+		r.rows[0].QueryID,
+		r.rows[0].ChunkID,
+		r.rows[0].Rank,
+		r.rows[0].VectorScore,
+		r.rows[0].RerankScore,
+		r.rows[0].SelectedForContext,
+	}, nil
+}
+
+func (r iteratorForInsertQueryRetrievals) Err() error {
+	return nil
+}
+
+func (q *Queries) InsertQueryRetrievals(ctx context.Context, arg []InsertQueryRetrievalsParams) (int64, error) {
+	return q.db.CopyFrom(ctx, []string{"query_retrievals"}, []string{"query_id", "chunk_id", "rank", "vector_score", "rerank_score", "selected_for_context"}, &iteratorForInsertQueryRetrievals{rows: arg})
+}

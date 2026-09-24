@@ -42,6 +42,71 @@ func TestHydrateTrustedIntegration(t *testing.T) {
 	}
 }
 
+func TestPersistRetrievalsIntegration(t *testing.T) {
+	s := openStore(t)
+	org, user := seedOrgAdmin(t, s, "pers-"+uuid.NewString()[:8])
+	doc := mustCreateDocStatus(t, s, org.ID, "persist-doc", "body", "ready")
+	c1 := mustInsertChunkFull(t, s, org.ID, doc.ID, "", "chunk one", 0)
+	c2 := mustInsertChunkFull(t, s, org.ID, doc.ID, "", "chunk two", 1)
+
+	q, err := s.CreateQuery(ctx(t), postgres.CreateQueryParams{
+		OrgID:         org.ID,
+		UserID:        user.ID,
+		Origin:        "live",
+		Question:      "n/a",
+		Status:        "streaming",
+		LlmProvider:   "n/a",
+		LlmModel:      "n/a",
+		PromptVersion: "retrieval-only",
+	})
+	if err != nil {
+		t.Fatalf("CreateQuery: %v", err)
+	}
+
+	score := 0.7
+	hits := []retrieval.ChunkHit{
+		{ChunkID: c1, Rank: 1, VectorScore: 0.9, RerankScore: &score, Selected: true},
+		{ChunkID: c2, Rank: 2, VectorScore: 0.5, Selected: false},
+	}
+	if err := retrieval.PersistRetrievals(ctx(t), s, org.ID, &q.ID, hits); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.ListQueryRetrievalsByQuery(ctx(t), q.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows=%+v", rows)
+	}
+	if rows[0].ChunkID != c1 || !rows[0].SelectedForContext || rows[0].Rank != 1 {
+		t.Fatalf("row0=%+v", rows[0])
+	}
+	if rows[1].ChunkID != c2 || rows[1].SelectedForContext {
+		t.Fatalf("row1=%+v", rows[1])
+	}
+
+	// Second persist replaces the set (idempotent).
+	if err := retrieval.PersistRetrievals(ctx(t), s, org.ID, &q.ID, []retrieval.ChunkHit{
+		{ChunkID: c2, Rank: 1, VectorScore: 0.99, Selected: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = s.ListQueryRetrievalsByQuery(ctx(t), q.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ChunkID != c2 || rows[0].Rank != 1 || !rows[0].SelectedForContext {
+		t.Fatalf("after replace=%+v", rows)
+	}
+
+	// Cross-org query id must fail.
+	orgB, _ := seedOrgAdmin(t, s, "pers-b-"+uuid.NewString()[:8])
+	err = retrieval.PersistRetrievals(ctx(t), s, orgB.ID, &q.ID, hits)
+	if err == nil {
+		t.Fatal("expected cross-org persist to fail")
+	}
+}
+
 func mustCreateDocStatus(t *testing.T, s *postgres.Store, orgID uuid.UUID, title, body, status string) postgres.Document {
 	t.Helper()
 	doc, err := s.CreateDocument(ctx(t), postgres.CreateDocumentParams{

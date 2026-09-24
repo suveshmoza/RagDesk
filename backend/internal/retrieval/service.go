@@ -1,0 +1,263 @@
+package retrieval
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/compat"
+	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
+	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
+	"github.com/suveshmoza/ragdesk/backend/internal/providers"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
+)
+
+const (
+	StageEmbed   = "embed"
+	StageSearch  = "search"
+	StageFetch   = "fetch"
+	StageRerank  = "rerank"
+	StagePersist = "persist"
+)
+
+// Request is a retrieval call. OrgID must come from the session, never the client body.
+type Request struct {
+	OrgID              uuid.UUID
+	UserID             uuid.UUID // audit only in 7.1; required by callers that persist under a query
+	Question           string
+	QueryID            *uuid.UUID // optional: when set, persist query_retrievals
+	TopK               int
+	MaxContextChunks   int
+	ContextTokenBudget int
+	HybridRerank       *bool
+}
+
+// Result is the ranked retrieval output for prompt assembly / SSE (7.2–7.3).
+//
+// ContextCoverage = min(1, selected_tokens / ContextTokenBudget) using
+// ingestion.CountTokens on selected Content. It is a raw budgeting signal for
+// 7.2 answerability — not a probability of correctness. Empty selection → 0.
+type Result struct {
+	Hits              []ChunkHit
+	Selected          []ChunkHit
+	EmbeddingModel    string
+	EmbeddingProvider string
+	TopK              int
+	ContextCoverage   float64
+}
+
+// Service orchestrates validate → embed → search → hydrate → rerank → budget → persist.
+type Service struct {
+	docs    DocumentStore
+	queries QueryRetrievalStore
+	emb     embedding.Client
+	vec     vector.Store
+	cfg     config.Config
+	log     *slog.Logger
+}
+
+// ServiceDeps wires Service dependencies.
+type ServiceDeps struct {
+	Docs    DocumentStore
+	Queries QueryRetrievalStore // may be nil when QueryID is never set
+	Embed   embedding.Client
+	Vector  vector.Store
+	Config  config.Config
+	Log     *slog.Logger
+}
+
+func NewService(deps ServiceDeps) (*Service, error) {
+	if deps.Docs == nil {
+		return nil, providers.NewError(providers.KindInvalidRequest, "document store is required")
+	}
+	if deps.Embed == nil {
+		return nil, providers.NewError(providers.KindInvalidRequest, "embedding client is required")
+	}
+	if deps.Vector == nil {
+		return nil, providers.NewError(providers.KindInvalidRequest, "vector store is required")
+	}
+	cfg := applyRetrievalDefaults(deps.Config)
+	return &Service{
+		docs:    deps.Docs,
+		queries: deps.Queries,
+		emb:     deps.Embed,
+		vec:     deps.Vector,
+		cfg:     cfg,
+		log:     deps.Log,
+	}, nil
+}
+
+func applyRetrievalDefaults(cfg config.Config) config.Config {
+	if cfg.MaxQuestionChars <= 0 {
+		cfg.MaxQuestionChars = 4000
+	}
+	if cfg.RetrievalEmbedTimeout <= 0 {
+		cfg.RetrievalEmbedTimeout = 30 * time.Second
+	}
+	if cfg.RetrievalTopK <= 0 {
+		cfg.RetrievalTopK = 8
+	}
+	if cfg.RetrievalMaxContextChunks <= 0 {
+		cfg.RetrievalMaxContextChunks = 6
+	}
+	if cfg.RetrievalContextTokenBudget <= 0 {
+		cfg.RetrievalContextTokenBudget = 3000
+	}
+	if cfg.RetrievalHybridVectorWeight < 0 || cfg.RetrievalHybridVectorWeight > 1 {
+		cfg.RetrievalHybridVectorWeight = 0.7
+	} else if cfg.RetrievalHybridVectorWeight == 0 && !cfg.RetrievalHybridRerank {
+		// Zero-value Config: weight unused until hybrid on; still set Load() default.
+		cfg.RetrievalHybridVectorWeight = 0.7
+	}
+	return cfg
+}
+
+// Retrieve runs the full 7.1 pipeline. Never logs question text or chunk bodies.
+func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
+	var out Result
+	if s == nil {
+		return out, providers.NewError(providers.KindInvalidRequest, "retrieval service is required")
+	}
+	if req.OrgID == uuid.Nil {
+		return out, providers.NewError(providers.KindInvalidRequest, "org_id is required")
+	}
+
+	topK := req.TopK
+	if topK <= 0 {
+		topK = s.cfg.RetrievalTopK
+	}
+	maxChunks := req.MaxContextChunks
+	if maxChunks <= 0 {
+		maxChunks = s.cfg.RetrievalMaxContextChunks
+	}
+	tokenBudget := req.ContextTokenBudget
+	if tokenBudget <= 0 {
+		tokenBudget = s.cfg.RetrievalContextTokenBudget
+	}
+	hybrid := s.cfg.RetrievalHybridRerank
+	if req.HybridRerank != nil {
+		hybrid = *req.HybridRerank
+	}
+
+	clean, err := ValidateQuestion(req.Question, s.cfg.MaxQuestionChars)
+	if err != nil {
+		return out, err
+	}
+
+	expectedDim := compat.ExpectedEmbeddingDimension(s.cfg)
+	if expectedDim <= 0 {
+		// Tests may set EmbeddingDimension without a full provider profile.
+		if info := s.emb.ModelInfo(); info.Dimensions > 0 {
+			expectedDim = info.Dimensions
+		}
+	}
+
+	attrs := s.baseAttrs(req, topK)
+
+	start := time.Now()
+	embedded, err := EmbedQuestion(ctx, s.emb, clean, expectedDim, s.cfg.RetrievalEmbedTimeout)
+	s.observeStage(StageEmbed, time.Since(start), attrs)
+	if err != nil {
+		return out, err
+	}
+	attrs = append(attrs, slog.String("embedding_model", embedded.Model))
+
+	start = time.Now()
+	candidates, err := SearchVectors(ctx, s.vec, req.OrgID, embedded.Vector, topK)
+	s.observeStage(StageSearch, time.Since(start), attrs)
+	if err != nil {
+		return out, err
+	}
+
+	start = time.Now()
+	hits, err := HydrateTrusted(ctx, s.docs, req.OrgID, candidates)
+	s.observeStage(StageFetch, time.Since(start), attrs)
+	if err != nil {
+		return out, err
+	}
+
+	start = time.Now()
+	hits = ApplyRerank(hits, clean, hybrid, s.cfg.RetrievalHybridVectorWeight)
+	s.observeStage(StageRerank, time.Since(start), attrs)
+
+	hits = SelectContext(hits, maxChunks, tokenBudget, s.cfg.RetrievalMinVectorScore)
+	selected := SelectedHits(hits)
+
+	if req.QueryID != nil {
+		if s.queries == nil {
+			return out, providers.NewError(providers.KindInvalidRequest, "query store is required when query_id is set")
+		}
+		start = time.Now()
+		err = PersistRetrievals(ctx, s.queries, req.OrgID, req.QueryID, hits)
+		s.observeStage(StagePersist, time.Since(start), attrs)
+		if err != nil {
+			return out, err
+		}
+	}
+
+	out = Result{
+		Hits:              hits,
+		Selected:          selected,
+		EmbeddingModel:    embedded.Model,
+		EmbeddingProvider: embedded.Provider,
+		TopK:              topK,
+		ContextCoverage:   contextCoverage(selected, tokenBudget),
+	}
+	s.observeTotals(attrs, len(hits), len(selected))
+	return out, nil
+}
+
+func contextCoverage(selected []ChunkHit, tokenBudget int) float64 {
+	if len(selected) == 0 || tokenBudget <= 0 {
+		return 0
+	}
+	tokens := 0
+	for _, h := range selected {
+		tokens += ingestion.CountTokens(h.Content)
+	}
+	cov := float64(tokens) / float64(tokenBudget)
+	if cov > 1 {
+		return 1
+	}
+	return cov
+}
+
+func (s *Service) baseAttrs(req Request, topK int) []any {
+	attrs := []any{
+		slog.String("org_id", req.OrgID.String()),
+		slog.Int("top_k", topK),
+	}
+	if req.QueryID != nil {
+		attrs = append(attrs, slog.String("query_id", req.QueryID.String()))
+	}
+	return attrs
+}
+
+func (s *Service) observeStage(stage string, d time.Duration, attrs []any) {
+	if s.log == nil {
+		return
+	}
+	args := append([]any{
+		slog.String("stage", stage),
+		slog.Float64("duration_seconds", d.Seconds()),
+	}, attrs...)
+	s.log.Info("retrieval_stage_duration_seconds", args...)
+}
+
+func (s *Service) observeTotals(attrs []any, hitCount, selectedCount int) {
+	if s.log == nil {
+		return
+	}
+	hitArgs := append([]any{slog.Int("count", hitCount), slog.Int("hit_count", hitCount), slog.Int("selected_count", selectedCount)}, attrs...)
+	s.log.Info("retrieval_hits_total", hitArgs...)
+
+	selArgs := append([]any{slog.Int("count", selectedCount), slog.Int("hit_count", hitCount), slog.Int("selected_count", selectedCount)}, attrs...)
+	s.log.Info("retrieval_selected_total", selArgs...)
+
+	if hitCount == 0 {
+		emptyArgs := append([]any{slog.Int("hit_count", 0), slog.Int("selected_count", 0)}, attrs...)
+		s.log.Info("retrieval_empty_total", emptyArgs...)
+	}
+}

@@ -17,11 +17,13 @@ type Querier interface {
 	CountUsersByRole(ctx context.Context, role string) (int64, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
+	CreateQuery(ctx context.Context, arg CreateQueryParams) (Query, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeadLetterIngestionJob(ctx context.Context, arg DeadLetterIngestionJobParams) (int64, error)
 	DeleteChunksByDocument(ctx context.Context, arg DeleteChunksByDocumentParams) error
 	DeleteDocument(ctx context.Context, arg DeleteDocumentParams) (int64, error)
+	DeleteQueryRetrievalsByQuery(ctx context.Context, queryID uuid.UUID) error
 	DeleteSession(ctx context.Context, id uuid.UUID) error
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	EnqueueIngestionJob(ctx context.Context, arg EnqueueIngestionJobParams) (IngestionJob, error)
@@ -33,14 +35,17 @@ type Querier interface {
 	GetLatestIngestionJobByDocument(ctx context.Context, arg GetLatestIngestionJobByDocumentParams) (IngestionJob, error)
 	GetOrganizationByID(ctx context.Context, id uuid.UUID) (Organization, error)
 	GetOrganizationBySlug(ctx context.Context, slug string) (Organization, error)
+	GetQuery(ctx context.Context, arg GetQueryParams) (Query, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (Session, error)
 	GetSessionWithUser(ctx context.Context, tokenHash string) (GetSessionWithUserRow, error)
 	GetUserByEmail(ctx context.Context, arg GetUserByEmailParams) (User, error)
 	GetUserByID(ctx context.Context, arg GetUserByIDParams) (User, error)
 	InsertChunks(ctx context.Context, arg []InsertChunksParams) (int64, error)
+	InsertQueryRetrievals(ctx context.Context, arg []InsertQueryRetrievalsParams) (int64, error)
 	ListChunksByDocument(ctx context.Context, arg ListChunksByDocumentParams) ([]Chunk, error)
 	ListDocumentsByOrg(ctx context.Context, orgID uuid.UUID) ([]Document, error)
 	ListDocumentsFiltered(ctx context.Context, arg ListDocumentsFilteredParams) ([]Document, error)
+	ListQueryRetrievalsByQuery(ctx context.Context, queryID uuid.UUID) ([]QueryRetrieval, error)
 	ListReadyDocumentsMissingChunks(ctx context.Context, limit int32) ([]Document, error)
 	ListStuckDeletingDocuments(ctx context.Context, arg ListStuckDeletingDocumentsParams) ([]Document, error)
 	MarkChunksIndexedByDocument(ctx context.Context, arg MarkChunksIndexedByDocumentParams) (int64, error)
