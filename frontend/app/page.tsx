@@ -1,7 +1,7 @@
 'use client';
 
-import { ArrowUpIcon, FileTextIcon } from 'lucide-react';
-import { FormEvent, useCallback, useRef, useState } from 'react';
+import { ArrowUpIcon, FileTextIcon, ThumbsDownIcon, ThumbsUpIcon } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 
 import { RequireAuth } from '@/components/RequireAuth';
 import { SafeMarkdown } from '@/components/SafeMarkdown';
@@ -76,6 +76,8 @@ function ChatWorkspace() {
   const [queryId, setQueryId] = useState<string | null>(null);
   const [doneMeta, setDoneMeta] = useState<QuerySSEDone | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showThanks, setShowThanks] = useState(false);
+  const pickedAtRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const feedback = useFeedback(queryId);
   const submitFeedback = useSubmitFeedback();
@@ -85,10 +87,23 @@ function ChatWorkspace() {
   const marker = turnMarker(status);
   const rateQueryId =
     (status === 'completed' || status === 'abstained') && queryId !== null ? queryId : null;
+  const pickedRating =
+    !showThanks && (submitFeedback.isPending || submitFeedback.isSuccess)
+      ? submitFeedback.variables?.rating
+      : undefined;
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (!submitFeedback.isSuccess) return;
+    const pickedAt = pickedAtRef.current ?? Date.now();
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const wait = reduceMotion ? 0 : Math.max(0, 400 - (Date.now() - pickedAt));
+    const id = window.setTimeout(() => setShowThanks(true), wait);
+    return () => window.clearTimeout(id);
+  }, [submitFeedback.isSuccess, submitFeedback.submittedAt]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -100,6 +115,8 @@ function ChatWorkspace() {
     abortRef.current = ac;
 
     setAsked(q);
+    setShowThanks(false);
+    pickedAtRef.current = null;
     setStatus('connecting');
     setAnswer('');
     setCitations([]);
@@ -235,40 +252,45 @@ function ChatWorkspace() {
                           {doneMeta?.latency_ms != null ? (
                             <span>Latency {doneMeta.latency_ms} ms</span>
                           ) : null}
-                          {rateQueryId ? (
-                            <>
+                          {rateQueryId && showThanks && feedback.data ? (
+                            <span className='inline-flex h-7 items-center whitespace-nowrap'>
+                              {feedback.data.rating === 1
+                                ? 'Thanks for the positive feedback.'
+                                : 'Thanks - we noted that.'}
+                            </span>
+                          ) : rateQueryId ? (
+                            <span className='inline-flex h-7 items-center gap-2'>
                               <span>Was this helpful?</span>
                               <ButtonGroup>
                                 <Button
                                   type='button'
-                                  variant='outline'
-                                  size='sm'
+                                  variant={pickedRating === 1 ? 'default' : 'outline'}
+                                  size='icon-sm'
+                                  aria-label='Thumbs up'
+                                  aria-pressed={pickedRating === 1}
                                   disabled={submitFeedback.isPending}
-                                  onClick={() =>
-                                    submitFeedback.mutate({ queryId: rateQueryId, rating: 1 })
-                                  }
+                                  onClick={() => {
+                                    pickedAtRef.current = Date.now();
+                                    submitFeedback.mutate({ queryId: rateQueryId, rating: 1 });
+                                  }}
                                 >
-                                  Thumbs up
+                                  <ThumbsUpIcon />
                                 </Button>
                                 <Button
                                   type='button'
-                                  variant='outline'
-                                  size='sm'
+                                  variant={pickedRating === -1 ? 'default' : 'outline'}
+                                  size='icon-sm'
+                                  aria-label='Thumbs down'
+                                  aria-pressed={pickedRating === -1}
                                   disabled={submitFeedback.isPending}
-                                  onClick={() =>
-                                    submitFeedback.mutate({ queryId: rateQueryId, rating: -1 })
-                                  }
+                                  onClick={() => {
+                                    pickedAtRef.current = Date.now();
+                                    submitFeedback.mutate({ queryId: rateQueryId, rating: -1 });
+                                  }}
                                 >
-                                  Thumbs down
+                                  <ThumbsDownIcon />
                                 </Button>
                               </ButtonGroup>
-                              {feedback.data ? (
-                                <span>
-                                  {feedback.data.rating === 1
-                                    ? 'Thanks for the positive feedback.'
-                                    : 'Thanks — we noted that.'}
-                                </span>
-                              ) : null}
                               {submitFeedback.isError ? (
                                 <span className='text-destructive'>
                                   {submitFeedback.error instanceof ApiError
@@ -276,7 +298,7 @@ function ChatWorkspace() {
                                     : 'Feedback failed'}
                                 </span>
                               ) : null}
-                            </>
+                            </span>
                           ) : null}
                         </MessageFooter>
                       ) : null}
