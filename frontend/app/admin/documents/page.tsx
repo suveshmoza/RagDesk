@@ -1,7 +1,22 @@
 'use client';
 
-import { FileTextIcon, RotateCw, XIcon } from 'lucide-react';
-import { FormEvent, useRef, useState } from 'react';
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleHelp,
+  CircleMinus,
+  Clock,
+  CloudUpload,
+  File,
+  FileQuestion,
+  FileText,
+  Loader,
+  RotateCw,
+  Type,
+  XIcon,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { FormEvent, useMemo, useRef, useState } from 'react';
 
 import { RequireAdmin } from '@/components/RequireAuth';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -15,31 +30,28 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import {
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentMedia,
-  AttachmentTitle,
-  AttachmentTrigger,
-} from '@/components/ui/attachment';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ApiError, type Document } from '@/lib/api';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { ApiError } from '@/lib/api';
 import {
   useDeleteDocument,
   useDocument,
@@ -47,47 +59,150 @@ import {
   useRetryDocument,
   useUploadDocument,
 } from '@/lib/query/documents';
+import { cn } from '@/lib/utils';
 
-const STATUSES = ['pending', 'indexing', 'ready', 'failed', 'deleting'] as const;
-type DocStatus = (typeof STATUSES)[number];
-type StatusFilter = 'all' | DocStatus;
+const CATALOG_FILTERS = ['all', 'ready', 'working', 'failed'] as const;
+type CatalogFilter = (typeof CATALOG_FILTERS)[number];
 
-function isDocStatus(value: string): value is DocStatus {
-  return (STATUSES as readonly string[]).includes(value);
+const FILTER_LABEL: Record<CatalogFilter, string> = {
+  all: 'All',
+  ready: 'Ready',
+  working: 'Working',
+  failed: 'Failed',
+};
+
+function isCatalogFilter(value: string): value is CatalogFilter {
+  return (CATALOG_FILTERS as readonly string[]).includes(value);
 }
 
-type AttachmentState = 'idle' | 'uploading' | 'processing' | 'error' | 'done';
+function isWorkingStatus(status: string): boolean {
+  return status === 'pending' || status === 'indexing' || status === 'deleting';
+}
 
-function attachmentState(status: string): AttachmentState {
+function statusLabel(status: string): string {
   switch (status) {
     case 'pending':
-      return 'uploading';
+      return 'Queued';
     case 'indexing':
-    case 'deleting':
-      return 'processing';
-    case 'failed':
-      return 'error';
+      return 'Indexing';
     case 'ready':
-      return 'done';
+      return 'Ready';
+    case 'failed':
+      return 'Failed';
+    case 'deleting':
+      return 'Removing';
     default:
-      return 'idle';
+      return status;
   }
 }
 
-function sourceLabel(sourceType: string): string {
+function sourceBadge(sourceType: string): {
+  icon: LucideIcon;
+  label: string;
+  className: string;
+} {
   switch (sourceType) {
     case 'markdown':
     case 'md':
-      return 'Markdown';
+      return {
+        icon: FileText,
+        label: 'Markdown',
+        className: 'bg-primary/15! text-primary!',
+      };
     case 'text':
     case 'txt':
     case 'plain':
-      return 'Text';
+      return {
+        icon: Type,
+        label: 'Text',
+        className: 'bg-teal-100! text-teal-800! dark:bg-teal-400/15! dark:text-teal-200!',
+      };
     case 'upload':
-      return 'File';
+      return {
+        icon: File,
+        label: 'File',
+        className: 'bg-amber-100! text-amber-900! dark:bg-amber-400/15! dark:text-amber-200!',
+      };
     default:
-      return sourceType;
+      return {
+        icon: FileQuestion,
+        label: sourceType,
+        className: 'bg-muted! text-foreground!',
+      };
   }
+}
+
+function statusBadge(status: string): {
+  icon: LucideIcon;
+  label: string;
+  className: string;
+} {
+  const label = statusLabel(status);
+  switch (status) {
+    case 'pending':
+      return {
+        icon: Clock,
+        label,
+        className: 'bg-violet-100! text-violet-800! dark:bg-violet-400/15! dark:text-violet-200!',
+      };
+    case 'indexing':
+      return {
+        icon: Loader,
+        label,
+        className: 'bg-indigo-100! text-indigo-800! dark:bg-indigo-400/15! dark:text-indigo-200!',
+      };
+    case 'ready':
+      return {
+        icon: CircleCheck,
+        label,
+        className:
+          'bg-emerald-100! text-emerald-800! dark:bg-emerald-400/15! dark:text-emerald-200!',
+      };
+    case 'failed':
+      return {
+        icon: CircleAlert,
+        label,
+        className: 'bg-rose-100! text-rose-800! dark:bg-rose-400/15! dark:text-rose-200!',
+      };
+    case 'deleting':
+      return {
+        icon: CircleMinus,
+        label,
+        className: 'bg-stone-200! text-stone-700! dark:bg-stone-400/15! dark:text-stone-200!',
+      };
+    default:
+      return {
+        icon: CircleHelp,
+        label,
+        className: 'bg-zinc-100! text-zinc-700! dark:bg-zinc-400/15! dark:text-zinc-200!',
+      };
+  }
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const { icon: Icon, label, className } = statusBadge(status);
+  return (
+    <Badge
+      variant='default'
+      className={className}
+    >
+      <Icon aria-hidden />
+      {label}
+    </Badge>
+  );
+}
+
+function SourceBadge({ sourceType }: { sourceType: string }) {
+  const { icon: Icon, label, className } = sourceBadge(sourceType);
+  return (
+    <Badge
+      variant='default'
+      className={className}
+    >
+      <Icon aria-hidden />
+      {label}
+    </Badge>
+  );
 }
 
 function formatBytes(bytes: number): string {
@@ -97,99 +212,89 @@ function formatBytes(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-function statusHint(status: string): string {
-  switch (status) {
-    case 'pending':
-      return 'Queued for indexing.';
-    case 'indexing':
-      return 'Indexing in progress.';
-    case 'ready':
-      return 'Ready for retrieval.';
-    case 'failed':
-      return 'Indexing failed — you can retry.';
-    case 'deleting':
-      return 'Deletion in progress.';
-    default:
-      return status;
-  }
-}
-
 function errorText(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback;
 }
 
-function DocumentAttachment({
-  doc,
-  selected,
-  retryPending,
-  onOpen,
-  onRetry,
-  onDelete,
-}: {
-  doc: Document;
-  selected: boolean;
-  retryPending: boolean;
-  onOpen: () => void;
-  onRetry: () => void;
-  onDelete: () => void;
-}) {
+function isTextFile(file: File): boolean {
+  const name = file.name.toLowerCase();
   return (
-    <Attachment
-      state={attachmentState(doc.status)}
-      className={selected ? 'w-full ring-1 ring-ring' : 'w-full'}
-    >
-      <AttachmentMedia>
-        <FileTextIcon />
-      </AttachmentMedia>
-      <AttachmentContent>
-        <AttachmentTitle>{doc.title}</AttachmentTitle>
-        <AttachmentDescription>
-          {sourceLabel(doc.source_type)} · {statusHint(doc.status)}
-        </AttachmentDescription>
-      </AttachmentContent>
-      <AttachmentActions>
-        {doc.status === 'failed' ? (
-          <AttachmentAction
-            aria-label={`Retry ${doc.title}`}
-            disabled={retryPending}
-            onClick={onRetry}
-          >
-            <RotateCw />
-          </AttachmentAction>
-        ) : null}
-        <AttachmentAction
-          aria-label={`Delete ${doc.title}`}
-          disabled={doc.status === 'deleting'}
-          onClick={onDelete}
-        >
-          <XIcon />
-        </AttachmentAction>
-      </AttachmentActions>
-      <AttachmentTrigger
-        aria-label={`Open ${doc.title}`}
-        onClick={onOpen}
-      />
-    </Attachment>
+    name.endsWith('.md') ||
+    name.endsWith('.txt') ||
+    file.type === 'text/markdown' ||
+    file.type === 'text/plain'
   );
 }
 
 function DocumentsWorkspace() {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [filter, setFilter] = useState<CatalogFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [pickedFile, setPickedFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const filters = {
-    limit: 50,
-    ...(statusFilter === 'all' ? {} : { status: statusFilter }),
-  };
-  const list = useDocumentList(filters);
+  const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
+
+  const shelf = useDocumentList({ limit: 50 });
+  const readyList = useDocumentList({ limit: 50, status: 'ready' });
+  const failedList = useDocumentList({ limit: 50, status: 'failed' });
   const detail = useDocument(selectedId);
   const upload = useUploadDocument();
   const retry = useRetryDocument();
   const remove = useDeleteDocument();
-  const docs = list.data?.documents ?? [];
+
+  const shelfDocs = shelf.data?.documents ?? [];
+  const workingDocs = useMemo(
+    () => shelfDocs.filter((doc) => isWorkingStatus(doc.status)),
+    [shelfDocs],
+  );
+
+  const active = filter === 'ready' ? readyList : filter === 'failed' ? failedList : shelf;
+  const docs =
+    filter === 'ready'
+      ? (readyList.data?.documents ?? [])
+      : filter === 'failed'
+        ? (failedList.data?.documents ?? [])
+        : filter === 'working'
+          ? workingDocs
+          : shelfDocs;
+
+  const counts: Record<CatalogFilter, number | null> = {
+    all: shelf.data ? shelfDocs.length : null,
+    ready: readyList.data ? readyList.data.documents.length : null,
+    working: shelf.data ? workingDocs.length : null,
+    failed: failedList.data ? failedList.data.documents.length : null,
+  };
+
   const writeError = upload.error ?? retry.error ?? remove.error;
+  const pendingDelete =
+    shelfDocs.find((doc) => doc.id === confirmDeleteId) ??
+    docs.find((doc) => doc.id === confirmDeleteId);
+  const refreshing = active.isFetching && !active.isPending;
+
+  function closeDetail() {
+    const id = selectedId;
+    setSelectedId(null);
+    if (!id) return;
+    queueMicrotask(() => {
+      rowRefs.current.get(id)?.focus();
+    });
+  }
+
+  function assignFile(file: File | null) {
+    if (!file || file.size === 0) {
+      setPickedFile(null);
+      return;
+    }
+    if (!isTextFile(file)) {
+      setPickedFile(null);
+      setFileError('Upload a Markdown or plain text file.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    setFileError(null);
+    setPickedFile(file);
+  }
 
   async function onUpload(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -198,136 +303,177 @@ function DocumentsWorkspace() {
     const file = data.get('file');
     const title = data.get('title');
     if (!(file instanceof File) || file.size === 0) return;
+    if (!isTextFile(file)) {
+      setFileError('Upload a Markdown or plain text file.');
+      return;
+    }
     const titleText = typeof title === 'string' ? title.trim() : '';
     try {
       await upload.mutateAsync(titleText ? { file, title: titleText } : { file });
       form.reset();
       setPickedFile(null);
+      setFileError(null);
     } catch {
       // mutation.error renders the alert
     }
   }
 
-  const pendingDelete = docs.find((doc) => doc.id === confirmDeleteId);
+  function onFilterKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const index = CATALOG_FILTERS.indexOf(filter);
+    const delta = event.key === 'ArrowRight' ? 1 : -1;
+    const next = CATALOG_FILTERS[(index + delta + CATALOG_FILTERS.length) % CATALOG_FILTERS.length];
+    if (!next || !isCatalogFilter(next)) return;
+    setFilter(next);
+    requestAnimationFrame(() => {
+      document.getElementById(`catalog-filter-${next}`)?.focus();
+    });
+  }
+
+  async function refresh() {
+    await Promise.all([shelf.refetch(), readyList.refetch(), failedList.refetch()]);
+  }
 
   return (
     <section className='space-y-6'>
-      <Card>
-        <CardHeader>
-          <CardTitle>Upload</CardTitle>
-          <CardDescription>Markdown and plain text only.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={onUpload}>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor='title'>Title (optional)</FieldLabel>
-                <Input
-                  id='title'
-                  name='title'
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor='file'>File (.md or .txt)</FieldLabel>
-                <Input
-                  ref={fileInputRef}
-                  id='file'
-                  name='file'
-                  type='file'
-                  accept='.md,.txt,text/markdown,text/plain'
-                  required
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    setPickedFile(file instanceof File && file.size > 0 ? file : null);
-                  }}
-                />
-                {pickedFile ? (
-                  <Attachment
-                    state={upload.isPending ? 'uploading' : 'idle'}
-                    className='mt-2 w-full max-w-md'
-                  >
-                    <AttachmentMedia>
-                      <FileTextIcon />
-                    </AttachmentMedia>
-                    <AttachmentContent>
-                      <AttachmentTitle>{pickedFile.name}</AttachmentTitle>
-                      <AttachmentDescription>
-                        {upload.isPending ? 'Uploading…' : `Text · ${formatBytes(pickedFile.size)}`}
-                      </AttachmentDescription>
-                    </AttachmentContent>
-                    <AttachmentActions>
-                      <AttachmentAction
-                        type='button'
-                        aria-label={`Remove ${pickedFile.name}`}
-                        disabled={upload.isPending}
-                        onClick={() => {
-                          setPickedFile(null);
-                          if (fileInputRef.current) fileInputRef.current.value = '';
-                        }}
-                      >
-                        <XIcon />
-                      </AttachmentAction>
-                    </AttachmentActions>
-                  </Attachment>
-                ) : null}
-              </Field>
-              <Field>
-                <Button
-                  type='submit'
-                  disabled={upload.isPending}
-                >
-                  {upload.isPending ? 'Uploading…' : 'Upload'}
-                </Button>
-              </Field>
-            </FieldGroup>
-          </form>
-        </CardContent>
-      </Card>
-
-      <div className='flex flex-wrap items-center gap-3'>
-        <FieldLabel htmlFor='status'>Status filter</FieldLabel>
-        <Select
-          value={statusFilter}
-          onValueChange={(value) => {
-            if (value === 'all' || (typeof value === 'string' && isDocStatus(value))) {
-              setStatusFilter(value);
+      <form onSubmit={onUpload}>
+        <div
+          className='flex flex-wrap items-center gap-2'
+          onDragOver={(event) => {
+            event.preventDefault();
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            const file = event.dataTransfer.files[0];
+            if (!(file instanceof File)) return;
+            const input = fileInputRef.current;
+            if (input && isTextFile(file)) {
+              const transfer = new DataTransfer();
+              transfer.items.add(file);
+              input.files = transfer.files;
             }
+            assignFile(file);
           }}
         >
-          <SelectTrigger
-            id='status'
-            aria-label='Status filter'
+          {pickedFile ? (
+            <Input
+              id='title'
+              name='title'
+              aria-label='Title (optional)'
+              placeholder='Title (optional)'
+              className='w-full opacity-100 transition-[opacity,transform] duration-160 ease-[cubic-bezier(0.23,1,0.32,1)] sm:w-56 motion-safe:starting:translate-y-1 motion-reduce:starting:translate-y-0 starting:opacity-0'
+            />
+          ) : null}
+          <Input
+            ref={fileInputRef}
+            id='file'
+            name='file'
+            type='file'
+            aria-label='File (.md or .txt)'
+            accept='.md,.txt,text/markdown,text/plain'
+            required
+            className='min-w-0 flex-1'
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              assignFile(file instanceof File ? file : null);
+            }}
+          />
+          {pickedFile ? (
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon'
+              aria-label={`Remove ${pickedFile.name}`}
+              disabled={upload.isPending}
+              onClick={() => {
+                setPickedFile(null);
+                setFileError(null);
+                if (fileInputRef.current) fileInputRef.current.value = '';
+              }}
+            >
+              <XIcon />
+            </Button>
+          ) : null}
+          <Button
+            type='submit'
+            disabled={upload.isPending || !pickedFile}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value='all'>All</SelectItem>
-            {STATUSES.map((status) => (
-              <SelectItem
-                key={status}
-                value={status}
+            {upload.isPending ? <Spinner /> : <CloudUpload />}
+          </Button>
+        </div>
+        <p className='mt-2 text-xs text-muted-foreground'>
+          {pickedFile
+            ? `${pickedFile.name} · ${formatBytes(pickedFile.size)}`
+            : 'Drop a .md or .txt file, or browse.'}
+        </p>
+      </form>
+
+      <div className='flex items-center gap-2'>
+        <div
+          role='radiogroup'
+          aria-label='Status'
+          className='flex min-w-0 flex-1 flex-wrap items-center gap-1'
+          onKeyDown={onFilterKeyDown}
+        >
+          {CATALOG_FILTERS.map((id) => {
+            const selected = filter === id;
+            const count = counts[id];
+            return (
+              <button
+                key={id}
+                id={`catalog-filter-${id}`}
+                type='button'
+                role='radio'
+                aria-checked={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setFilter(id)}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]',
+                  selected
+                    ? 'bg-secondary text-secondary-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
               >
-                {status}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+                {FILTER_LABEL[id]}
+                {count === null ? null : (
+                  <span
+                    className={cn(
+                      'tabular-nums',
+                      selected ? 'text-secondary-foreground/70' : 'text-muted-foreground',
+                    )}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
         <Button
           type='button'
-          variant='outline'
+          variant='ghost'
           size='icon'
+          aria-label='Refresh'
+          disabled={active.isPending}
           onClick={() => {
-            void list.refetch();
+            void refresh();
           }}
-          className={`${list.isFetching && !list.isPending ? 'animate-spin' : ''}`}
         >
-          <RotateCw className={`${list.isFetching && !list.isPending ? 'animate-spin' : ''}`} />
+          <RotateCw className={refreshing ? 'animate-spin' : undefined} />
         </Button>
       </div>
 
-      {list.isError ? (
+      {shelf.isError || readyList.isError || failedList.isError ? (
         <Alert variant='destructive'>
-          <AlertDescription>{errorText(list.error, 'Failed to load documents')}</AlertDescription>
+          <AlertDescription>
+            {errorText(active.error ?? shelf.error, 'Failed to load documents')}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {fileError ? (
+        <Alert variant='destructive'>
+          <AlertDescription>{fileError}</AlertDescription>
         </Alert>
       ) : null}
       {writeError ? (
@@ -338,34 +484,127 @@ function DocumentsWorkspace() {
         </Alert>
       ) : null}
 
-      {list.isPending ? (
-        <div className='space-y-2'>
-          <Skeleton className='h-10 w-full' />
-          <Skeleton className='h-10 w-full' />
-          <Skeleton className='h-10 w-full' />
-        </div>
-      ) : docs.length === 0 ? (
+      {docs.length === 0 && !(active.isPending && !active.data) ? (
         <Empty className='border'>
           <EmptyHeader>
-            <EmptyTitle>No documents yet</EmptyTitle>
-            <EmptyDescription>Upload a Markdown or text file to start indexing.</EmptyDescription>
+            <EmptyTitle>
+              {filter === 'all'
+                ? 'No documents yet'
+                : `No ${FILTER_LABEL[filter].toLowerCase()} documents`}
+            </EmptyTitle>
+            <EmptyDescription>
+              {filter === 'all'
+                ? 'Upload a Markdown or text file to start indexing.'
+                : 'Try another status, or upload a file.'}
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className='flex flex-col gap-2'>
-          {docs.map((doc) => (
-            <DocumentAttachment
-              key={doc.id}
-              doc={doc}
-              selected={selectedId === doc.id}
-              retryPending={retry.isPending}
-              onOpen={() => setSelectedId(doc.id)}
-              onRetry={() => {
-                retry.mutate(doc.id);
-              }}
-              onDelete={() => setConfirmDeleteId(doc.id)}
-            />
-          ))}
+        <div className='overflow-hidden rounded-lg border'>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope='col'>Document</TableHead>
+                <TableHead scope='col'>Type</TableHead>
+                <TableHead scope='col'>Status</TableHead>
+                <TableHead
+                  scope='col'
+                  className='text-center'
+                >
+                  Version
+                </TableHead>
+                <TableHead scope='col'>Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {active.isPending && !active.data
+                ? Array.from({ length: 3 }, (_, i) => (
+                    <TableRow key={i}>
+                      <TableCell>
+                        <Skeleton className='h-4 w-48' />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className='h-4 w-16' />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className='h-4 w-16' />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className='ml-auto h-4 w-8' />
+                      </TableCell>
+                      <TableCell />
+                    </TableRow>
+                  ))
+                : docs.map((doc) => (
+                    <TableRow
+                      key={doc.id}
+                      ref={(node) => {
+                        if (node) rowRefs.current.set(doc.id, node);
+                        else rowRefs.current.delete(doc.id);
+                      }}
+                      tabIndex={0}
+                      aria-label={`Open ${doc.title}`}
+                      data-state={selectedId === doc.id ? 'selected' : undefined}
+                      className={cn(
+                        'cursor-pointer',
+                        doc.status === 'failed' && 'shadow-[inset_2px_0_0_var(--destructive)]',
+                      )}
+                      onClick={() => setSelectedId(doc.id)}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return;
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        event.preventDefault();
+                        setSelectedId(doc.id);
+                      }}
+                    >
+                      <TableCell className='max-w-md whitespace-normal'>{doc.title}</TableCell>
+                      <TableCell>
+                        <SourceBadge sourceType={doc.source_type} />
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={doc.status} />
+                      </TableCell>
+                      <TableCell className='tabular-nums text-muted-foreground text-center'>
+                        {doc.version}
+                      </TableCell>
+                      <TableCell>
+                        <div className='flex items-center justify-end gap-1'>
+                          {doc.status === 'failed' ? (
+                            <Button
+                              title='Retry'
+                              type='button'
+                              variant='outline'
+                              size='sm'
+                              aria-label={`Retry ${doc.title}`}
+                              disabled={retry.isPending}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                retry.mutate(doc.id);
+                              }}
+                            >
+                              Retry
+                            </Button>
+                          ) : null}
+                          <Button
+                            title='Delete'
+                            type='button'
+                            variant='ghost'
+                            size='icon'
+                            aria-label={`Delete ${doc.title}`}
+                            disabled={doc.status === 'deleting'}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setConfirmDeleteId(doc.id);
+                            }}
+                          >
+                            <XIcon />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+            </TableBody>
+          </Table>
         </div>
       )}
 
@@ -402,32 +641,43 @@ function DocumentsWorkspace() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {selectedId && detail.isPending ? (
-        <div className='space-y-2'>
-          <Skeleton className='h-8 w-48' />
-          <Skeleton className='h-40 w-full' />
-        </div>
-      ) : null}
-      {selectedId && detail.isError ? (
-        <Alert variant='destructive'>
-          <AlertDescription>{errorText(detail.error, 'Failed to load document')}</AlertDescription>
-        </Alert>
-      ) : null}
-      {detail.data ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{detail.data.title}</CardTitle>
-            <CardDescription>
-              Status {detail.data.status} · version {detail.data.version}
-              {detail.isFetching && !detail.isPending ? ' · refreshing' : ''}
-              {detail.isStale && !detail.isFetching ? ' · saved copy' : ''}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className='space-y-3'>
-            {detail.data.raw_content ? (
-              <ScrollArea className='h-64 rounded-md border'>
-                <pre className='p-3 text-sm whitespace-pre-wrap'>{detail.data.raw_content}</pre>
-              </ScrollArea>
+      <Sheet
+        open={selectedId !== null}
+        onOpenChange={(open) => {
+          if (!open) closeDetail();
+        }}
+      >
+        <SheetContent
+          side='right'
+          className='w-full sm:max-w-xl'
+        >
+          <SheetHeader>
+            <SheetTitle>{detail.data?.title ?? 'Document'}</SheetTitle>
+            <SheetDescription>
+              {detail.data
+                ? `${statusLabel(detail.data.status)} · version ${detail.data.version}${
+                    detail.isFetching && !detail.isPending ? ' · refreshing' : ''
+                  }${detail.isStale && !detail.isFetching ? ' · saved copy' : ''}`
+                : 'Stored text for this document.'}
+            </SheetDescription>
+          </SheetHeader>
+          <div className='min-h-0 flex-1 overflow-y-auto px-4 pb-4'>
+            {selectedId && detail.isPending ? (
+              <div className='space-y-2'>
+                <Skeleton className='h-4 w-full' />
+                <Skeleton className='h-4 w-5/6' />
+                <Skeleton className='h-4 w-2/3' />
+              </div>
+            ) : null}
+            {selectedId && detail.isError ? (
+              <Alert variant='destructive'>
+                <AlertDescription>
+                  {errorText(detail.error, 'Failed to load document')}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {detail.data?.raw_content ? (
+              <pre className='text-sm whitespace-pre-wrap'>{detail.data.raw_content}</pre>
             ) : detail.isSuccess ? (
               <Empty className='border'>
                 <EmptyHeader>
@@ -436,17 +686,9 @@ function DocumentsWorkspace() {
                 </EmptyHeader>
               </Empty>
             ) : null}
-            <Button
-              type='button'
-              variant='ghost'
-              size='sm'
-              onClick={() => setSelectedId(null)}
-            >
-              Close
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
+          </div>
+        </SheetContent>
+      </Sheet>
     </section>
   );
 }
