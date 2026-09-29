@@ -1,4 +1,5 @@
 {
+  "oxc.enable": true,
   "oxc.path.oxfmt": "./frontend/node_modules/.bin/oxfmt",
   "oxc.path.oxlint": "./frontend/node_modules/.bin/oxlint",
   "oxc.path.tsgolint": "./frontend/node_modules/.bin/tsgolint",

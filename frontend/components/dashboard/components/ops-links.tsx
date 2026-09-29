@@ -1,3 +1,4 @@
+// oxlint-disable next/no-img-element
 import { ActivityIcon, ChartNoAxesCombinedIcon, FilesIcon, MessageSquareIcon } from 'lucide-react';
 import Link from 'next/link';
 

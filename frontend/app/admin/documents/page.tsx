@@ -243,10 +243,11 @@ function DocumentsWorkspace() {
   const retry = useRetryDocument();
   const remove = useDeleteDocument();
 
-  const shelfDocs = shelf.data?.documents ?? [];
+  const shelfDocuments = shelf.data?.documents;
+  const shelfDocs = shelfDocuments ?? [];
   const workingDocs = useMemo(
-    () => shelfDocs.filter((doc) => isWorkingStatus(doc.status)),
-    [shelfDocs],
+    () => (shelfDocuments ?? []).filter((doc) => isWorkingStatus(doc.status)),
+    [shelfDocuments],
   );
 
   const active = filter === 'ready' ? readyList : filter === 'failed' ? failedList : shelf;

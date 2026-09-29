@@ -98,9 +98,8 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
             noValidate
           >
             <FieldGroup>
-              <form.Field
-                name='orgSlug'
-                children={(field) => {
+              <form.Field name='orgSlug'>
+                {(field) => {
                   const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
                   return (
                     <Field data-invalid={isInvalid}>
@@ -121,10 +120,9 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
                     </Field>
                   );
                 }}
-              />
-              <form.Field
-                name='email'
-                children={(field) => {
+              </form.Field>
+              <form.Field name='email'>
+                {(field) => {
                   const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
                   return (
                     <Field data-invalid={isInvalid}>
@@ -147,10 +145,9 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
                     </Field>
                   );
                 }}
-              />
-              <form.Field
-                name='password'
-                children={(field) => {
+              </form.Field>
+              <form.Field name='password'>
+                {(field) => {
                   const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
                   return (
                     <Field data-invalid={isInvalid}>
@@ -172,7 +169,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
                     </Field>
                   );
                 }}
-              />
+              </form.Field>
               {formError ? (
                 <Alert variant='destructive'>
                   <AlertCircleIcon />
