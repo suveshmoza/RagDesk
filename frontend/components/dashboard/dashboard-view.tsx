@@ -65,9 +65,9 @@ export function DashboardView() {
   }
 
   return (
-    <section className='space-y-6'>
-      <div className='flex flex-col gap-1.5'>
-        <div className='flex items-center justify-between gap-3'>
+    <section className='@container min-w-0 space-y-6'>
+      <div className='flex min-w-0 flex-col gap-1.5'>
+        <div className='flex min-w-0 flex-wrap items-center justify-between gap-3'>
           <p className='inline-flex items-center gap-1.5 text-sm text-muted-foreground'>
             <GlobeIcon
               aria-hidden
@@ -126,12 +126,12 @@ export function DashboardView() {
       ) : null}
 
       {loading && !summary.data ? (
-        <div className='overflow-hidden rounded-xl ring-1 ring-foreground/10'>
-          <div className='grid grid-cols-1 divide-y divide-foreground/10 md:grid-cols-4 md:divide-x md:divide-y-0'>
+        <div className='min-w-0 overflow-hidden rounded-xl bg-foreground/10 ring-1 ring-foreground/10'>
+          <div className='grid grid-cols-1 gap-px bg-foreground/10 @md:grid-cols-2 @4xl:grid-cols-4'>
             {Array.from({ length: 4 }, (_, i) => (
               <div
                 key={i}
-                className='space-y-3 p-5'
+                className='space-y-3 bg-background p-5'
               >
                 <Skeleton className='h-3 w-24' />
                 <Skeleton className='h-8 w-16' />

@@ -40,7 +40,7 @@ const OPS_LINKS: readonly {
 
 export function OpsLinks({ isAdmin }: { isAdmin: boolean }) {
   return (
-    <div className='grid gap-4 lg:grid-cols-2'>
+    <div className='grid min-w-0 gap-4 @4xl:grid-cols-2'>
       <Card>
         <CardHeader>
           <CardTitle className='flex items-center gap-2'>

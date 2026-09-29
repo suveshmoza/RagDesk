@@ -21,7 +21,7 @@ function MetricStat({
   icon: LucideIcon;
 }) {
   return (
-    <div className='flex flex-col gap-3 p-5'>
+    <div className='flex min-w-0 flex-col gap-3 bg-background p-5'>
       <div className='flex items-start justify-between gap-3'>
         <p className='font-mono text-[11px] leading-none font-medium tracking-wide text-muted-foreground uppercase'>
           {title}
@@ -55,8 +55,8 @@ export function OverviewMetrics({ data }: { data: DashboardSummary }) {
       : `p50 ${formatMs(latency.p50_ms)} · est. ${formatUsd(cost.estimated_usd)}`;
 
   return (
-    <div className='overflow-hidden rounded-xl ring-1 ring-foreground/10'>
-      <div className='grid grid-cols-1 divide-y divide-foreground/10 md:grid-cols-4 md:divide-x md:divide-y-0'>
+    <div className='min-w-0 overflow-hidden rounded-xl bg-foreground/10 ring-1 ring-foreground/10'>
+      <div className='grid grid-cols-1 gap-px @md:grid-cols-2 @4xl:grid-cols-4'>
         <MetricStat
           icon={MessageSquareIcon}
           title='Live queries'

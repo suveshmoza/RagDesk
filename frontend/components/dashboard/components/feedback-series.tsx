@@ -124,7 +124,7 @@ function FeedbackSeriesBody({
       </p>
       <ChartContainer
         config={feedbackChartConfig}
-        className='aspect-2/1 w-full max-h-72'
+        className='aspect-2/1 w-full max-w-full min-w-0 max-h-72 overflow-hidden'
         initialDimension={{ width: 640, height: 280 }}
       >
         <BarChart
