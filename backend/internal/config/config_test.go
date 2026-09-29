@@ -42,6 +42,27 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.VectorProvider != config.VectorPGVector {
 		t.Fatalf("VectorProvider = %q", cfg.VectorProvider)
 	}
+	if cfg.OpenAIBaseURL != "https://api.openai.com/v1" {
+		t.Fatalf("OpenAIBaseURL = %q", cfg.OpenAIBaseURL)
+	}
+}
+
+func TestLoadOpenAIBaseURL(t *testing.T) {
+	setLocalDefaults(t)
+	t.Setenv("EMBEDDING_PROVIDER", "openai")
+	t.Setenv("LLM_PROVIDER", "openai")
+	t.Setenv("EMBEDDING_MODEL", "text-embedding-nomic-embed-text-v1.5")
+	t.Setenv("LLM_MODEL", "chat")
+	t.Setenv("OPENAI_API_KEY", "lm-studio")
+	t.Setenv("OPENAI_BASE_URL", "http://localhost:1234/v1")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.OpenAIBaseURL != "http://localhost:1234/v1" {
+		t.Fatalf("OpenAIBaseURL = %q", cfg.OpenAIBaseURL)
+	}
 }
 
 func TestLoadInvalidAppEnv(t *testing.T) {

@@ -47,6 +47,7 @@ type Config struct {
 	LLMProvider       string
 	LLMModel          string
 	OllamaBaseURL     string
+	OpenAIBaseURL     string
 	OpenAIAPIKey      string
 	AnthropicAPIKey   string
 
@@ -125,6 +126,7 @@ func Load() (Config, error) {
 		LLMProvider:           strings.ToLower(getenv("LLM_PROVIDER", LLMOLllama)),
 		LLMModel:              getenv("LLM_MODEL", "llama3.2"),
 		OllamaBaseURL:         getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
+		OpenAIBaseURL:         getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
 		OpenAIAPIKey:          os.Getenv("OPENAI_API_KEY"),
 		AnthropicAPIKey:       os.Getenv("ANTHROPIC_API_KEY"),
 		MaxUploadBytes:        int64(getenvInt("MAX_UPLOAD_BYTES", 2*1024*1024)),
@@ -374,6 +376,9 @@ func (c Config) validateProviders() error {
 			return fmt.Errorf("EMBEDDING_MODEL is required when EMBEDDING_PROVIDER=ollama")
 		}
 	case EmbedOpenAI:
+		if strings.TrimSpace(c.OpenAIBaseURL) == "" {
+			return fmt.Errorf("OPENAI_BASE_URL is required when EMBEDDING_PROVIDER=openai")
+		}
 		if strings.TrimSpace(c.OpenAIAPIKey) == "" {
 			return fmt.Errorf("OPENAI_API_KEY is required when EMBEDDING_PROVIDER=openai")
 		}
@@ -393,6 +398,9 @@ func (c Config) validateProviders() error {
 			return fmt.Errorf("LLM_MODEL is required when LLM_PROVIDER=ollama")
 		}
 	case LLMOpenAI:
+		if strings.TrimSpace(c.OpenAIBaseURL) == "" {
+			return fmt.Errorf("OPENAI_BASE_URL is required when LLM_PROVIDER=openai")
+		}
 		if strings.TrimSpace(c.OpenAIAPIKey) == "" {
 			return fmt.Errorf("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
 		}
@@ -435,6 +443,7 @@ func (c Config) Redacted() map[string]any {
 		"llm_provider":                         c.LLMProvider,
 		"llm_model":                            c.LLMModel,
 		"ollama_base_url":                      c.OllamaBaseURL,
+		"openai_base_url":                      c.OpenAIBaseURL,
 		"openai_key_set":                       strings.TrimSpace(c.OpenAIAPIKey) != "",
 		"anthropic_key_set":                    strings.TrimSpace(c.AnthropicAPIKey) != "",
 		"max_upload_bytes":                     c.MaxUploadBytes,

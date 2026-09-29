@@ -9,8 +9,10 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	embedollama "github.com/suveshmoza/ragdesk/backend/internal/embedding/ollama"
+	embedopenai "github.com/suveshmoza/ragdesk/backend/internal/embedding/openai"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
 	llmollama "github.com/suveshmoza/ragdesk/backend/internal/llm/ollama"
+	llmopenai "github.com/suveshmoza/ragdesk/backend/internal/llm/openai"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
 	vecpg "github.com/suveshmoza/ragdesk/backend/internal/store/vector/pgvector"
 )
@@ -25,6 +27,13 @@ func NewEmbeddingClient(cfg config.Config) (embedding.Client, error) {
 	case config.EmbedOllama:
 		return embedollama.New(embedollama.Options{
 			BaseURL:    cfg.OllamaBaseURL,
+			Model:      cfg.EmbeddingModel,
+			Dimensions: dim,
+		})
+	case config.EmbedOpenAI:
+		return embedopenai.New(embedopenai.Options{
+			BaseURL:    cfg.OpenAIBaseURL,
+			APIKey:     cfg.OpenAIAPIKey,
 			Model:      cfg.EmbeddingModel,
 			Dimensions: dim,
 		})
@@ -56,6 +65,12 @@ func NewLLMClient(cfg config.Config) (llm.Client, error) {
 	case config.LLMOLllama:
 		return llmollama.New(llmollama.Options{
 			BaseURL: cfg.OllamaBaseURL,
+			Model:   cfg.LLMModel,
+		})
+	case config.LLMOpenAI:
+		return llmopenai.New(llmopenai.Options{
+			BaseURL: cfg.OpenAIBaseURL,
+			APIKey:  cfg.OpenAIAPIKey,
 			Model:   cfg.LLMModel,
 		})
 	default:
