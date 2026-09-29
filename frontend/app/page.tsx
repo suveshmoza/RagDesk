@@ -1,17 +1,40 @@
 'use client';
 
+import { ArrowUpIcon, FileTextIcon } from 'lucide-react';
 import { FormEvent, useCallback, useRef, useState } from 'react';
 
 import { RequireAuth } from '@/components/RequireAuth';
 import { SafeMarkdown } from '@/components/SafeMarkdown';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import {
+  Attachment,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentGroup,
+  AttachmentMedia,
+  AttachmentTitle,
+} from '@/components/ui/attachment';
+import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Field, FieldLabel } from '@/components/ui/field';
-import { Textarea } from '@/components/ui/textarea';
+import { FieldLabel } from '@/components/ui/field';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from '@/components/ui/input-group';
+import { Marker, MarkerContent } from '@/components/ui/marker';
+import { Message, MessageContent, MessageFooter } from '@/components/ui/message';
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '@/components/ui/message-scroller';
 import { ApiError, streamQuery, type QuerySSECitation, type QuerySSEDone } from '@/lib/api';
 import { useFeedback, useSubmitFeedback } from '@/lib/query/feedback';
 
@@ -26,8 +49,27 @@ type ChatStatus =
 
 type Citation = QuerySSECitation;
 
+function turnMarker(status: ChatStatus): string | null {
+  switch (status) {
+    case 'abstained':
+      return 'Abstained';
+    case 'cancelled':
+      return 'Cancelled';
+    case 'failed':
+      return 'Failed';
+    default:
+      return null;
+  }
+}
+
+function citationDetail(citation: Citation): string {
+  if (citation.heading_path) return `${citation.heading_path} ${citation.snippet}`;
+  return citation.snippet;
+}
+
 function ChatWorkspace() {
   const [question, setQuestion] = useState('');
+  const [asked, setAsked] = useState<string | null>(null);
   const [status, setStatus] = useState<ChatStatus>('empty');
   const [answer, setAnswer] = useState('');
   const [citations, setCitations] = useState<Citation[]>([]);
@@ -39,6 +81,10 @@ function ChatWorkspace() {
   const submitFeedback = useSubmitFeedback();
 
   const busy = status === 'connecting' || status === 'streaming';
+  const waitingForTokens = !answer && (status === 'connecting' || status === 'streaming');
+  const marker = turnMarker(status);
+  const rateQueryId =
+    (status === 'completed' || status === 'abstained') && queryId !== null ? queryId : null;
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
@@ -53,6 +99,7 @@ function ChatWorkspace() {
     const ac = new AbortController();
     abortRef.current = ac;
 
+    setAsked(q);
     setStatus('connecting');
     setAnswer('');
     setCitations([]);
@@ -112,56 +159,144 @@ function ChatWorkspace() {
   }
 
   return (
-    <section className='space-y-6'>
-      <Card>
-        <CardContent>
-          <form onSubmit={onSubmit}>
-            <Field>
-              <FieldLabel
-                htmlFor='question'
-                className='sr-only'
-              >
-                Question
-              </FieldLabel>
-              <Textarea
-                id='question'
-                name='question'
-                rows={3}
-                maxLength={4000}
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder='Ask a question about your documents…'
-                disabled={busy}
-              />
-              <div className='flex flex-wrap items-center gap-2'>
-                <ButtonGroup>
-                  <Button
-                    type='submit'
-                    disabled={busy || !question.trim()}
+    <section className='flex h-full min-h-0 flex-1 flex-col gap-4'>
+      <MessageScrollerProvider
+        autoScroll
+        defaultScrollPosition='end'
+      >
+        <MessageScroller className='min-h-0 flex-1'>
+          <MessageScrollerViewport aria-label='Conversation'>
+            <MessageScrollerContent>
+              {status === 'empty' && !answer && asked === null ? (
+                <MessageScrollerItem>
+                  <Empty className='border'>
+                    <EmptyHeader>
+                      <EmptyTitle>No conversation yet</EmptyTitle>
+                      <EmptyDescription>Submit a question to begin.</EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                </MessageScrollerItem>
+              ) : null}
+
+              {asked ? (
+                <MessageScrollerItem>
+                  <Message align='end'>
+                    <MessageContent>
+                      <Bubble align='end'>
+                        <BubbleContent className='whitespace-pre-wrap'>{asked}</BubbleContent>
+                      </Bubble>
+                    </MessageContent>
+                  </Message>
+                </MessageScrollerItem>
+              ) : null}
+
+              {waitingForTokens ? (
+                <MessageScrollerItem scrollAnchor>
+                  <Marker>
+                    <MarkerContent className='shimmer'>Connecting…</MarkerContent>
+                  </Marker>
+                </MessageScrollerItem>
+              ) : null}
+
+              {answer ? (
+                <MessageScrollerItem scrollAnchor={busy}>
+                  <Message
+                    align='start'
+                    aria-live='polite'
                   >
-                    {busy ? 'Asking…' : 'Ask'}
-                  </Button>
-                  {busy ? (
-                    <Button
-                      type='button'
-                      variant='outline'
-                      onClick={cancel}
-                    >
-                      Cancel
-                    </Button>
-                  ) : null}
-                </ButtonGroup>
-                <Badge
-                  variant='outline'
-                  aria-live='polite'
-                >
-                  Status: {status}
-                </Badge>
-              </div>
-            </Field>
-          </form>
-        </CardContent>
-      </Card>
+                    <MessageContent>
+                      <Bubble variant='muted'>
+                        <BubbleContent>
+                          <SafeMarkdown content={answer} />
+                        </BubbleContent>
+                      </Bubble>
+                      {citations.length > 0 ? (
+                        <AttachmentGroup aria-label='Sources'>
+                          {citations.map((citation) => (
+                            <Attachment
+                              key={citation.chunk_id}
+                              state='done'
+                            >
+                              <AttachmentMedia>
+                                <FileTextIcon />
+                              </AttachmentMedia>
+                              <AttachmentContent>
+                                <AttachmentTitle>{citation.title}</AttachmentTitle>
+                                <AttachmentDescription className='line-clamp-3 whitespace-normal'>
+                                  {citationDetail(citation)}
+                                </AttachmentDescription>
+                              </AttachmentContent>
+                            </Attachment>
+                          ))}
+                        </AttachmentGroup>
+                      ) : null}
+                      {doneMeta?.latency_ms != null || rateQueryId ? (
+                        <MessageFooter className='flex-wrap gap-2 px-0'>
+                          {doneMeta?.latency_ms != null ? (
+                            <span>Latency {doneMeta.latency_ms} ms</span>
+                          ) : null}
+                          {rateQueryId ? (
+                            <>
+                              <span>Was this helpful?</span>
+                              <ButtonGroup>
+                                <Button
+                                  type='button'
+                                  variant='outline'
+                                  size='sm'
+                                  disabled={submitFeedback.isPending}
+                                  onClick={() =>
+                                    submitFeedback.mutate({ queryId: rateQueryId, rating: 1 })
+                                  }
+                                >
+                                  Thumbs up
+                                </Button>
+                                <Button
+                                  type='button'
+                                  variant='outline'
+                                  size='sm'
+                                  disabled={submitFeedback.isPending}
+                                  onClick={() =>
+                                    submitFeedback.mutate({ queryId: rateQueryId, rating: -1 })
+                                  }
+                                >
+                                  Thumbs down
+                                </Button>
+                              </ButtonGroup>
+                              {feedback.data ? (
+                                <span>
+                                  {feedback.data.rating === 1
+                                    ? 'Thanks for the positive feedback.'
+                                    : 'Thanks — we noted that.'}
+                                </span>
+                              ) : null}
+                              {submitFeedback.isError ? (
+                                <span className='text-destructive'>
+                                  {submitFeedback.error instanceof ApiError
+                                    ? submitFeedback.error.message
+                                    : 'Feedback failed'}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </MessageFooter>
+                      ) : null}
+                    </MessageContent>
+                  </Message>
+                </MessageScrollerItem>
+              ) : null}
+
+              {marker ? (
+                <MessageScrollerItem>
+                  <Marker variant='separator'>
+                    <MarkerContent>{marker}</MarkerContent>
+                  </Marker>
+                </MessageScrollerItem>
+              ) : null}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton />
+        </MessageScroller>
+      </MessageScrollerProvider>
 
       {error ? (
         <Alert variant='destructive'>
@@ -169,96 +304,55 @@ function ChatWorkspace() {
         </Alert>
       ) : null}
 
-      {status === 'empty' && !answer ? (
-        <Empty className='border'>
-          <EmptyHeader>
-            <EmptyTitle>No conversation yet</EmptyTitle>
-            <EmptyDescription>Submit a question to begin.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : null}
-
-      {answer || status === 'connecting' ? (
-        <Card aria-live='polite'>
-          <CardHeader>
-            <CardTitle>Answer</CardTitle>
-            {doneMeta?.latency_ms != null ? (
-              <CardDescription>Latency {doneMeta.latency_ms} ms</CardDescription>
-            ) : null}
-          </CardHeader>
-          <CardContent>
-            {answer ? (
-              <SafeMarkdown content={answer} />
-            ) : (
-              <p className='text-sm text-muted-foreground'>Connecting…</p>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {citations.length > 0 ? (
-        <section
-          aria-label='Sources'
-          className='space-y-3'
+      <form
+        onSubmit={onSubmit}
+        className='shrink-0'
+      >
+        <FieldLabel
+          htmlFor='question'
+          className='sr-only'
         >
-          <h2 className='font-heading text-lg font-medium'>Sources</h2>
-          <ul className='space-y-3'>
-            {citations.map((c) => (
-              <li key={c.chunk_id}>
-                <Card size='sm'>
-                  <CardHeader>
-                    <CardTitle>{c.title}</CardTitle>
-                    {c.heading_path ? <CardDescription>{c.heading_path}</CardDescription> : null}
-                  </CardHeader>
-                  <CardContent>
-                    <p>{c.snippet}</p>
-                  </CardContent>
-                </Card>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {(status === 'completed' || status === 'abstained') && queryId ? (
-        <div className='flex flex-wrap items-center gap-2'>
-          <span className='text-sm text-muted-foreground'>Was this helpful?</span>
-          <ButtonGroup>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              disabled={submitFeedback.isPending}
-              onClick={() => submitFeedback.mutate({ queryId, rating: 1 })}
+          Question
+        </FieldLabel>
+        <InputGroup>
+          <InputGroupTextarea
+            id='question'
+            name='question'
+            rows={2}
+            maxLength={4000}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            placeholder='Ask a question about your documents…'
+            disabled={busy}
+            className='min-h-14 px-3 py-2.5'
+          />
+          <InputGroupAddon
+            align='block-end'
+            className='pt-1'
+          >
+            {busy ? (
+              <InputGroupButton
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={cancel}
+              >
+                Cancel
+              </InputGroupButton>
+            ) : null}
+            <InputGroupButton
+              type='submit'
+              variant='default'
+              size='icon-sm'
+              disabled={busy || !question.trim()}
+              className='ml-auto'
             >
-              Thumbs up
-            </Button>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              disabled={submitFeedback.isPending}
-              onClick={() => submitFeedback.mutate({ queryId, rating: -1 })}
-            >
-              Thumbs down
-            </Button>
-          </ButtonGroup>
-          {feedback.data ? (
-            <span className='text-sm text-muted-foreground'>
-              {feedback.data.rating === 1
-                ? 'Thanks for the positive feedback.'
-                : 'Thanks — we noted that.'}
-            </span>
-          ) : null}
-          {submitFeedback.isError ? (
-            <span className='text-sm text-destructive'>
-              {submitFeedback.error instanceof ApiError
-                ? submitFeedback.error.message
-                : 'Feedback failed'}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+              <ArrowUpIcon />
+              <span className='sr-only'>Ask</span>
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+      </form>
     </section>
   );
 }
