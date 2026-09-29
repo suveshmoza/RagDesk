@@ -41,7 +41,7 @@ export function RequireAdmin({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (loading) return;
     if (!user) {
-      router.replace('/login?next=%2Fadmin%2Fingest');
+      router.replace('/login?next=%2Fadmin%2Fdocuments');
       return;
     }
     if (user.role !== 'admin') {

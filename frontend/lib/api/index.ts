@@ -24,6 +24,48 @@ export type FeedbackResponse = components['schemas']['FeedbackResponse'];
 export type Document = components['schemas']['Document'];
 export type DocumentList = components['schemas']['DocumentList'];
 export type DocumentAccepted = components['schemas']['DocumentAccepted'];
+export type DashboardSummary = components['schemas']['DashboardSummary'];
+export type DashboardFeedbackSeries = components['schemas']['DashboardFeedbackSeries'];
+export type DashboardKnowledgeGaps = components['schemas']['DashboardKnowledgeGaps'];
+export type DashboardRange = components['schemas']['DashboardRange'];
+
+export type DashboardQueryParams = {
+  from: string;
+  to: string;
+  tz: string;
+};
+
+function dashboardQueryString(params: DashboardQueryParams): string {
+  const q = new URLSearchParams();
+  q.set('from', params.from);
+  q.set('to', params.to);
+  q.set('tz', params.tz);
+  return q.toString();
+}
+
+export async function getDashboardSummary(params: DashboardQueryParams): Promise<DashboardSummary> {
+  const qs = dashboardQueryString(params);
+  return apiFetch<DashboardSummary>(`/api/v1/dashboard/summary?${qs}`);
+}
+
+export async function getDashboardFeedbackSeries(
+  params: DashboardQueryParams,
+): Promise<DashboardFeedbackSeries> {
+  const qs = dashboardQueryString(params);
+  return apiFetch<DashboardFeedbackSeries>(`/api/v1/dashboard/feedback-series?${qs}`);
+}
+
+export async function getDashboardKnowledgeGaps(
+  params: DashboardQueryParams & { limit?: number; offset?: number },
+): Promise<DashboardKnowledgeGaps> {
+  const q = new URLSearchParams();
+  q.set('from', params.from);
+  q.set('to', params.to);
+  q.set('tz', params.tz);
+  if (params.limit !== undefined) q.set('limit', String(params.limit));
+  if (params.offset !== undefined) q.set('offset', String(params.offset));
+  return apiFetch<DashboardKnowledgeGaps>(`/api/v1/dashboard/knowledge-gaps?${q.toString()}`);
+}
 
 export async function login(body: LoginRequest): Promise<LoginResponse> {
   return apiFetch<LoginResponse>('/api/v1/auth/login', {

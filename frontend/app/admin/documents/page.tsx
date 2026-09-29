@@ -1,6 +1,6 @@
 'use client';
 
-import { FileTextIcon, RefreshCcwIcon, RotateCcwIcon, XIcon } from 'lucide-react';
+import { FileTextIcon, RotateCw, XIcon } from 'lucide-react';
 import { FormEvent, useRef, useState } from 'react';
 
 import { RequireAdmin } from '@/components/RequireAuth';
@@ -154,7 +154,7 @@ function DocumentAttachment({
             disabled={retryPending}
             onClick={onRetry}
           >
-            <RotateCcwIcon />
+            <RotateCw />
           </AttachmentAction>
         ) : null}
         <AttachmentAction
@@ -212,13 +212,6 @@ function DocumentsWorkspace() {
 
   return (
     <section className='space-y-6'>
-      <div className='space-y-1'>
-        <h1 className='font-heading text-2xl font-semibold tracking-tight'>Documents</h1>
-        <p className='max-w-2xl text-sm text-muted-foreground'>
-          Upload Markdown or plain text. Status updates automatically while indexing.
-        </p>
-      </div>
-
       <Card>
         <CardHeader>
           <CardTitle>Upload</CardTitle>
@@ -328,9 +321,7 @@ function DocumentsWorkspace() {
           }}
           className={`${list.isFetching && !list.isPending ? 'animate-spin' : ''}`}
         >
-          <RefreshCcwIcon
-            className={`${list.isFetching && !list.isPending ? 'animate-spin' : ''}`}
-          />
+          <RotateCw className={`${list.isFetching && !list.isPending ? 'animate-spin' : ''}`} />
         </Button>
       </div>
 

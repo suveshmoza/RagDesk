@@ -36,6 +36,7 @@ export function useSubmitFeedback() {
     },
     onSuccess: (data, input) => {
       queryClient.setQueryData(queryKeys.feedback.byQuery(input.queryId), data);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     },
   });
 }

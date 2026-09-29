@@ -4,7 +4,7 @@ import { safeNextPath } from '@/lib/safe-next';
 
 describe('safeNextPath', () => {
   it('allows relative paths', () => {
-    expect(safeNextPath('/admin/ingest')).toBe('/admin/ingest');
+    expect(safeNextPath('/admin/documents')).toBe('/admin/documents');
   });
   it('rejects open redirects', () => {
     expect(safeNextPath('https://evil.test')).toBe('/');

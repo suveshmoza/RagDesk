@@ -113,16 +113,6 @@ function ChatWorkspace() {
 
   return (
     <section className='space-y-6'>
-      <div className='space-y-1'>
-        <h1 className='font-heading text-2xl font-semibold tracking-tight'>
-          Ask with grounded citations
-        </h1>
-        <p className='max-w-2xl text-sm text-muted-foreground'>
-          Answers stream from your organization knowledge base. Sources are validated against
-          retrieved context.
-        </p>
-      </div>
-
       <Card>
         <CardContent>
           <form onSubmit={onSubmit}>

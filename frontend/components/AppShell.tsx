@@ -17,7 +17,7 @@ type NavItem = NavMainItem & { roles: readonly User['role'][] };
 
 const NAV: readonly NavItem[] = [
   { title: 'Chat', url: '/', icon: MessageSquareIcon, roles: ['admin', 'member'] },
-  { title: 'Documents', url: '/admin/ingest', icon: FilesIcon, roles: ['admin'] },
+  { title: 'Documents', url: '/admin/documents', icon: FilesIcon, roles: ['admin'] },
   { title: 'Dashboard', url: '/dashboard', icon: LayoutDashboardIcon, roles: ['admin', 'member'] },
 ];
 
@@ -113,9 +113,6 @@ function AppFrame({ pathname, children }: { pathname: string; children: React.Re
         >
           {children}
         </main>
-        <footer className='border-t px-4 py-3 text-xs text-muted-foreground'>
-          Self-hostable RAG support bot · MIT
-        </footer>
       </SidebarInset>
     </SidebarProvider>
   );

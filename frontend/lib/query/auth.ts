@@ -45,6 +45,7 @@ export function useLogoutMutation() {
       queryClient.setQueryData(queryKeys.auth.me(), null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.documents.all });
       await queryClient.invalidateQueries({ queryKey: queryKeys.feedback.all });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     },
   });
 }

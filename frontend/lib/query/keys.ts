@@ -3,6 +3,12 @@ export type DocumentListFilters = {
   limit: number;
 };
 
+export type DashboardRangeFilters = {
+  from: string;
+  to: string;
+  tz: string;
+};
+
 export const queryKeys = {
   auth: {
     all: ['auth'] as const,
@@ -18,5 +24,14 @@ export const queryKeys = {
   feedback: {
     all: ['feedback'] as const,
     byQuery: (queryId: string) => [...queryKeys.feedback.all, queryId] as const,
+  },
+  dashboard: {
+    all: ['dashboard'] as const,
+    summary: (filters: DashboardRangeFilters) =>
+      [...queryKeys.dashboard.all, 'summary', filters] as const,
+    feedbackSeries: (filters: DashboardRangeFilters) =>
+      [...queryKeys.dashboard.all, 'feedback-series', filters] as const,
+    knowledgeGaps: (filters: DashboardRangeFilters & { limit: number; offset: number }) =>
+      [...queryKeys.dashboard.all, 'knowledge-gaps', filters] as const,
   },
 };
