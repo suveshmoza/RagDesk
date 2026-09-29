@@ -7,7 +7,7 @@ import {
   CircleMinus,
   Clock,
   CloudUpload,
-  File,
+  File as FileIcon,
   FileQuestion,
   FileText,
   Loader,
@@ -119,7 +119,7 @@ function sourceBadge(sourceType: string): {
       };
     case 'upload':
       return {
-        icon: File,
+        icon: FileIcon,
         label: 'File',
         className: 'bg-amber-100! text-amber-900! dark:bg-amber-400/15! dark:text-amber-200!',
       };

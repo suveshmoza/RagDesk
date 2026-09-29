@@ -1,6 +1,11 @@
-import { MessageSquareIcon, MessageSquareOffIcon, ThumbsUpIcon, TimerIcon } from 'lucide-react';
+import {
+  LucideIcon,
+  MessageSquareIcon,
+  MessageSquareOffIcon,
+  ThumbsUpIcon,
+  TimerIcon,
+} from 'lucide-react';
 
-import type { DashboardIcon } from '@/components/dashboard/section-title';
 import { formatMs, formatPercent, formatUsd } from '@/components/dashboard/utils/format';
 import type { DashboardSummary } from '@/lib/api';
 
@@ -13,7 +18,7 @@ function MetricStat({
   title: string;
   value: string;
   subtitle: string;
-  icon: DashboardIcon;
+  icon: LucideIcon;
 }) {
   return (
     <div className='flex flex-col gap-3 p-5'>
