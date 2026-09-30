@@ -5,5 +5,8 @@
   "oxc.path.tsgolint": "./frontend/node_modules/.bin/tsgolint",
   "oxc.typeAware": true,
   "js/ts.experimental.useTsgo": true,
-  "editor.defaultFormatter": "oxc.oxc-vscode"
+  "editor.defaultFormatter": "oxc.oxc-vscode",
+  "[markdown]": {
+    "editor.defaultFormatter": "oxc.oxc-vscode"
+  }
 }

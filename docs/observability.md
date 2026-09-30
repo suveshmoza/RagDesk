@@ -8,11 +8,11 @@ RagDesk system telemetry is separate from the product dashboard. The dashboard a
 make up-observe
 ```
 
-| Surface | URL | What it shows |
-| --- | --- | --- |
-| Grafana | <http://127.0.0.1:3001> | Provisioned RagDesk overview. Credentials are `GRAFANA_ADMIN_*` in `.env`. |
-| Jaeger | <http://127.0.0.1:16686> | Query and ingestion traces. |
-| Prometheus | <http://127.0.0.1:9090> | Metrics and alert rules. Alerts show in the Prometheus UI. There is no Alertmanager in this phase. |
+| Surface    | URL                                              | What it shows                                                                                      |
+| ---------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Grafana    | [http://127.0.0.1:3001](http://127.0.0.1:3001)   | Provisioned RagDesk overview. Credentials are `GRAFANA_ADMIN_*` in `.env`.                         |
+| Jaeger     | [http://127.0.0.1:16686](http://127.0.0.1:16686) | Query and ingestion traces.                                                                        |
+| Prometheus | [http://127.0.0.1:9090](http://127.0.0.1:9090)   | Metrics and alert rules. Alerts show in the Prometheus UI. There is no Alertmanager in this phase. |
 
 `make up-observe` sets `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` for that command. `make up` leaves the endpoint empty, so the API and worker do not export traces.
 
