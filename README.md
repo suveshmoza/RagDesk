@@ -30,6 +30,10 @@ make down            # stop without deleting volumes
 - Frontend: [http://localhost:3000](http://localhost:3000)
 - API: [http://localhost:8080/health/live](http://localhost:8080/health/live) · `/health/ready`
 - Grafana: [http://127.0.0.1:3001](http://127.0.0.1:3001) (see `GRAFANA_ADMIN_*` in `.env`)
+- Jaeger: [http://127.0.0.1:16686](http://127.0.0.1:16686)
+- Prometheus: [http://127.0.0.1:9090](http://127.0.0.1:9090)
+
+`make up-observe` exports traces to the collector and scrapes API and worker metrics on container port 9091. That port is not published on the host. See [docs/observability.md](docs/observability.md) and [docs/runbooks/README.md](docs/runbooks/README.md).
 
 Host-run API/UI against Compose Postgres:
 
