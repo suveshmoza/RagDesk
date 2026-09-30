@@ -107,9 +107,9 @@ smoke: ## Critical-path API smoke against local stack
 	curl -fsS "http://127.0.0.1:$${API_PORT}/health/ready" >/dev/null && \
 	echo "smoke ok"
 
-eval: ## Score seed-data/eval/v1 in-process. Needs Postgres and the configured providers.
+eval: ## Score seed-data/eval/v2 in-process. Needs Postgres and the configured providers.
 	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
-	cd backend && go run ./cmd/eval --dataset ../seed-data/eval/v1 --out ../eval-report.json
+	cd backend && go run ./cmd/eval --dataset ../seed-data/eval/v2 --out ../eval-report.json
 
 test: test-backend test-frontend
 

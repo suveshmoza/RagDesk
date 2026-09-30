@@ -7,8 +7,9 @@ Sample knowledge base and eval fixtures for local demos and eval.
 | Path | Purpose |
 | --- | --- |
 | `docs/*.md` | Seed documents (`source_type=seed`) |
-| `eval/v1/manifest.json` | Dataset name and version. A content change requires a new version directory. |
-| `eval/v1/cases.json` | Question fixtures. Tags include a category plus `topic:*`. Sources are a doc filename and heading path, not chunk ids. |
+| `eval/v1/` | Frozen 31-case dataset. Already loaded runs keep this hash. |
+| `eval/v2/manifest.json` | Active dataset name and version. A content change requires a new version directory. |
+| `eval/v2/cases.json` | Twenty question fixtures. Tags include a category plus `topic:*`. Sources are a doc filename and heading path, not chunk ids. |
 
 ## Loading
 

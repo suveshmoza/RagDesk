@@ -165,12 +165,12 @@ func parseJudge(v string) (bool, error) {
 }
 
 func defaultDatasetDir() string {
-	for _, c := range []string{"seed-data/eval/v1", "../seed-data/eval/v1"} {
+	for _, c := range []string{"seed-data/eval/v2", "../seed-data/eval/v2"} {
 		if st, err := os.Stat(c); err == nil && st.IsDir() {
 			return c
 		}
 	}
-	return "seed-data/eval/v1"
+	return "seed-data/eval/v2"
 }
 
 func gitSHA() string {
