@@ -1,8 +1,3 @@
-// Package eval holds offline evaluation scoring helpers.
-//
-// The full runner (cmd/eval, datasets, judges) lands in a later phase.
-// Phase 7.4 ships the deterministic citation_correctness metric so the
-// harness and API can share one definition.
 package eval
 
 import (
