@@ -64,6 +64,10 @@ services:
       EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-0}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-2097152}
       MAX_QUESTION_CHARS: ${MAX_QUESTION_CHARS:-4000}
+      METRICS_ADDR: ":9091"
+      OTEL_SERVICE_NAME: ragdesk-api
+      # Empty unless `make up-observe` injects the collector URL. Core profile stays quiet.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
       - "${API_PORT:-8080}:8080"
     networks: [ragdesk]
@@ -103,6 +107,9 @@ services:
       EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-0}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-2097152}
       MAX_QUESTION_CHARS: ${MAX_QUESTION_CHARS:-4000}
+      METRICS_ADDR: ":9091"
+      OTEL_SERVICE_NAME: ragdesk-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     networks: [ragdesk]
     depends_on:
       postgres:

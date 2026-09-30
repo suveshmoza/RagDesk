@@ -18,7 +18,7 @@ exporters:
     endpoint: jaeger:4317
     tls:
       insecure: true
-  logging:
+  debug:
     verbosity: basic
 
 service:
@@ -26,4 +26,4 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [otlp/jaeger, logging]
+      exporters: [otlp/jaeger, debug]

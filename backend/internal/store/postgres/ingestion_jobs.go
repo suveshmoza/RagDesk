@@ -10,11 +10,12 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres/sqlc"
 )
 
-func (s *Store) EnqueueIngestionJob(ctx context.Context, orgID, documentID uuid.UUID, operation string) (IngestionJob, error) {
+func (s *Store) EnqueueIngestionJob(ctx context.Context, orgID, documentID uuid.UUID, operation string, traceparent *string) (IngestionJob, error) {
 	return mapped(s.q.EnqueueIngestionJob(ctx, sqlc.EnqueueIngestionJobParams{
-		OrgID:      orgID,
-		DocumentID: documentID,
-		Operation:  operation,
+		OrgID:       orgID,
+		DocumentID:  documentID,
+		Operation:   operation,
+		Traceparent: traceparent,
 	}))
 }
 
@@ -96,6 +97,22 @@ func (s *Store) CountActiveIngestionJobs(ctx context.Context, orgID, documentID 
 		return 0, store.MapError(err)
 	}
 	return n, nil
+}
+
+func (s *Store) IngestionQueueDepth(ctx context.Context) ([]sqlc.IngestionQueueDepthRow, error) {
+	rows, err := s.q.IngestionQueueDepth(ctx)
+	if err != nil {
+		return nil, store.MapError(err)
+	}
+	return rows, nil
+}
+
+func (s *Store) OldestQueuedJobAgeSeconds(ctx context.Context) (float64, error) {
+	age, err := s.q.OldestQueuedJobAgeSeconds(ctx)
+	if err != nil {
+		return 0, store.MapError(err)
+	}
+	return age, nil
 }
 
 func (s *Store) ClearIngestionJobs(ctx context.Context) error {

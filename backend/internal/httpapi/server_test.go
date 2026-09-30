@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	dto "github.com/prometheus/client_model/go"
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 )
 
 func TestHealthLive(t *testing.T) {
@@ -78,4 +80,50 @@ func TestHealthReadyDBFailure(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
 	}
+}
+
+func TestRequestMetricUsesMatchedRoute(t *testing.T) {
+	matched, err := observability.DefaultMetrics.HTTPRequests.GetMetricWithLabelValues(http.MethodGet, "GET /health/live", "200")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missed, err := observability.DefaultMetrics.HTTPRequests.GetMetricWithLabelValues(http.MethodGet, "unmatched", "404")
+	if err != nil {
+		t.Fatal(err)
+	}
+	matchedBefore := counterValue(t, matched)
+	missedBefore := counterValue(t, missed)
+
+	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
+	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
+
+	live := httptest.NewRequest(http.MethodGet, "/health/live", nil)
+	liveRec := httptest.NewRecorder()
+	mux.ServeHTTP(liveRec, live)
+	if liveRec.Code != http.StatusOK {
+		t.Fatalf("live status = %d", liveRec.Code)
+	}
+
+	unknown := httptest.NewRequest(http.MethodGet, "/no-such-route", nil)
+	unknownRec := httptest.NewRecorder()
+	mux.ServeHTTP(unknownRec, unknown)
+	if unknownRec.Code != http.StatusNotFound {
+		t.Fatalf("unknown status = %d", unknownRec.Code)
+	}
+
+	if got := counterValue(t, matched); got != matchedBefore+1 {
+		t.Fatalf("matched route counter = %v, want %v", got, matchedBefore+1)
+	}
+	if got := counterValue(t, missed); got != missedBefore+1 {
+		t.Fatalf("unmatched route counter = %v, want %v", got, missedBefore+1)
+	}
+}
+
+func counterValue(t *testing.T, c interface{ Write(*dto.Metric) error }) float64 {
+	t.Helper()
+	var m dto.Metric
+	if err := c.Write(&m); err != nil {
+		t.Fatal(err)
+	}
+	return m.GetCounter().GetValue()
 }

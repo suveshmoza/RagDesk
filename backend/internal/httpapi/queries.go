@@ -16,10 +16,12 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/dashboard"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
+	"go.opentelemetry.io/otel/codes"
 )
 
 const (
@@ -105,7 +107,7 @@ func handleCreateQuery(cfg config.Config, log *slog.Logger, db *postgres.Store, 
 		})
 		if err != nil {
 			if log != nil {
-				log.Error("create query", "err", err, "org_id", ac.OrgID.String())
+				log.ErrorContext(r.Context(), "create query", "err", err, "org_id", ac.OrgID.String(), "request_id", RequestIDFromContext(r.Context()))
 			}
 			writeInternal(w)
 			return
@@ -182,13 +184,37 @@ func runQueryStream(
 	started := time.Now()
 	qid := qrow.ID
 	orgID := ac.OrgID
+	ctx, span := observability.Start(ctx, "query.stream",
+		observability.AttrQueryID.String(qid.String()),
+		observability.AttrOrgID.String(orgID.String()),
+	)
+	defer span.End()
+	info := pipeline.LLM.ModelInfo()
+	var sawToken bool
+	noteToken := func() {
+		if sawToken {
+			return
+		}
+		sawToken = true
+		observability.DefaultMetrics.QueryTTFT.Observe(time.Since(started).Seconds())
+	}
 
 	finish := func(a finishArgs) {
 		a.started = started
-		bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		outcome := queryOutcome(a)
+		observability.DefaultMetrics.ObserveQuery(outcome, time.Since(started))
+		if outcome == observability.OutcomeError {
+			span.SetStatus(codes.Error, "error")
+		}
+		if a.promptTokens > 0 || a.completionTokens > 0 {
+			cost := float64(a.promptTokens)*cfg.DashboardCostPromptUSDPer1M/1_000_000 +
+				float64(a.completionTokens)*cfg.DashboardCostCompletionUSDPer1M/1_000_000
+			observability.DefaultMetrics.ObserveCost(info.Provider, info.Model, cost)
+		}
+		bg, cancel := observability.Detach(ctx, 5*time.Second)
 		defer cancel()
 		if err := finishQuerySafe(bg, db, qid, orgID, a); err != nil && log != nil {
-			log.Error("finish query", "err", err, "query_id", qid.String(), "org_id", orgID.String())
+			log.ErrorContext(bg, "finish query", "err", err, "query_id", qid.String(), "org_id", orgID.String(), "request_id", RequestIDFromContext(ctx))
 		}
 	}
 
@@ -220,10 +246,12 @@ func runQueryStream(
 		return
 	}
 
+	_, asmSpan := observability.Start(ctx, "query.assemble")
 	decision, err := pipeline.Assemble.Decide(generation.AssembleInput{
 		Question: question,
 		Result:   retr,
 	})
+	observability.End(asmSpan, err)
 	if err != nil {
 		emitError(errCodeInternal, "failed to assemble prompt")
 		finish(finishArgs{status: statusFailed, errorCode: errCodeInternal})
@@ -253,6 +281,8 @@ func runQueryStream(
 	}
 
 	if decision.Abstained {
+		span.SetAttributes(observability.AttrAbstainReason.String(string(decision.Reason)))
+		noteToken()
 		if err := sse.Event("token", map[string]any{"text": decision.Message}); err != nil {
 			finish(finishArgs{
 				status:             statusCancelled,
@@ -369,6 +399,7 @@ func runQueryStream(
 			return
 		}
 		if ev.Token != nil {
+			noteToken()
 			tok := *ev.Token
 			answer.WriteString(tok)
 			if err := sse.Event("token", map[string]any{"text": tok}); err != nil {
@@ -468,4 +499,17 @@ func mapQueryErr(err error) (code, message, status string) {
 	default:
 		return errCodeInternal, "internal error", statusFailed
 	}
+}
+
+func queryOutcome(a finishArgs) string {
+	if a.status == statusCancelled {
+		return observability.OutcomeCancelled
+	}
+	if a.abstained && a.status == statusCompleted {
+		return observability.OutcomeAbstained
+	}
+	if a.status == statusCompleted {
+		return observability.OutcomeAnswered
+	}
+	return observability.OutcomeError
 }

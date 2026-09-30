@@ -109,6 +109,7 @@ type IngestionJob struct {
 	LastError      *string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	Traceparent    *string
 }
 
 type Organization struct {

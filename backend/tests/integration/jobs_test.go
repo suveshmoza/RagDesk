@@ -159,7 +159,7 @@ func enqueueJob(t *testing.T, s *postgres.Store, maxAttempts int32) postgres.Ing
 		if err != nil {
 			return err
 		}
-		job, err = tx.EnqueueIngestionJob(c, org.ID, doc.ID, "index")
+		job, err = tx.EnqueueIngestionJob(c, org.ID, doc.ID, "index", nil)
 		if err != nil {
 			return err
 		}

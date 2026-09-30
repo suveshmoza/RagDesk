@@ -96,7 +96,7 @@ func TestTenantIsolation(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		jobA, err = tx.EnqueueIngestionJob(c, orgA.ID, docA.ID, "index")
+		jobA, err = tx.EnqueueIngestionJob(c, orgA.ID, docA.ID, "index", nil)
 		return err
 	})
 	if err != nil {

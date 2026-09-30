@@ -18,6 +18,7 @@ type Job struct {
 	AttemptCount   int
 	MaxAttempts    int
 	LastError      *string
+	Traceparent    string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }

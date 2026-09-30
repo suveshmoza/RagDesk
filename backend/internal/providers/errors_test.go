@@ -29,6 +29,24 @@ func TestRetryableKinds(t *testing.T) {
 	}
 }
 
+func TestResultLabel(t *testing.T) {
+	if providers.ResultLabel(nil) != "ok" {
+		t.Fatal("nil")
+	}
+	if providers.ResultLabel(context.Canceled) != "cancelled" {
+		t.Fatal("canceled")
+	}
+	if providers.ResultLabel(context.DeadlineExceeded) != "timeout" {
+		t.Fatal("deadline")
+	}
+	if providers.ResultLabel(providers.Auth(errors.New("401"))) != "auth" {
+		t.Fatal("auth")
+	}
+	if providers.ResultLabel(errors.New("boom")) != "error" {
+		t.Fatal("unknown")
+	}
+}
+
 func TestKindOfContextAndWrap(t *testing.T) {
 	if providers.KindOf(context.DeadlineExceeded) != providers.KindTimeout {
 		t.Fatal("deadline")

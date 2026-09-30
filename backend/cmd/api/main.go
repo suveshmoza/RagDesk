@@ -30,6 +30,17 @@ func main() {
 	log := observability.NewLogger(cfg.LogLevel)
 	log.Info("starting api", "config", cfg.Redacted())
 
+	traceShutdown, err := observability.Setup(context.Background(), observability.TraceOptions{
+		ServiceName: cfg.OTELServiceName,
+		Endpoint:    cfg.OTELEndpoint,
+		AppEnv:      cfg.AppEnv,
+		Logger:      log,
+	})
+	if err != nil {
+		log.Error("tracing", "err", err)
+		os.Exit(1)
+	}
+
 	requireVector := cfg.VectorProvider == config.VectorPGVector
 	var pool *pgxpool.Pool
 	if strings.TrimSpace(cfg.DatabaseURL) != "" {
@@ -99,11 +110,18 @@ func main() {
 		Handler:           httpapi.NewMux(cfg, log, checkDB, db, pipeline),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+	metricsSrv := observability.NewMetricsServer(cfg.MetricsAddr)
 
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("http listen", "addr", cfg.HTTPAddr)
 		errCh <- srv.ListenAndServe()
+	}()
+	go func() {
+		log.Info("metrics listen", "addr", cfg.MetricsAddr)
+		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("metrics server", "err", err)
+		}
 	}()
 
 	sigCh := make(chan os.Signal, 1)
@@ -124,6 +142,12 @@ func main() {
 	if err := srv.Shutdown(shutCtx); err != nil {
 		log.Error("graceful shutdown failed", "err", err)
 		os.Exit(1)
+	}
+	if err := metricsSrv.Shutdown(shutCtx); err != nil {
+		log.Error("metrics shutdown failed", "err", err)
+	}
+	if err := traceShutdown(shutCtx); err != nil {
+		log.Error("trace shutdown failed", "err", err)
 	}
 	log.Info("shutdown complete")
 }

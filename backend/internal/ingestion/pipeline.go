@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
@@ -99,8 +100,13 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 	totalStart := time.Now()
 	var result string
 	defer func() {
-		p.jobResult(result)
-		p.stageDuration("total", time.Since(totalStart))
+		if result == "" {
+			result = "error"
+		}
+		p.jobResult(job, result)
+		elapsed := time.Since(totalStart)
+		p.stageDuration(ctx, job, "total", elapsed)
+		observability.DefaultMetrics.ObserveIngestion(job.Operation, result, elapsed)
 	}()
 
 	stopRenew := p.startLeaseRenew(ctx, job.ID, workerID)
@@ -123,9 +129,9 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		}
 	}
 
-	stageStart := time.Now()
+	_, endStage := p.beginStage(ctx, job, StageNormalize)
 	canonical, err := Normalize(doc.RawContent)
-	p.stageDuration(StageNormalize, time.Since(stageStart))
+	endStage()
 	if err != nil {
 		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed")
 		result = "permanent"
@@ -136,9 +142,9 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		return err
 	}
 
-	stageStart = time.Now()
+	_, endStage = p.beginStage(ctx, job, StageChunk)
 	specs, err := Chunk(canonical, p.chunkCfg)
-	p.stageDuration(StageChunk, time.Since(stageStart))
+	endStage()
 	if err != nil {
 		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed")
 		result = "permanent"
@@ -149,9 +155,9 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		return err
 	}
 
-	stageStart = time.Now()
-	chunks, err := p.stageChunks(ctx, doc, specs)
-	p.stageDuration(StageStageChunks, time.Since(stageStart))
+	stageCtx, endStage := p.beginStage(ctx, job, StageStageChunks)
+	chunks, err := p.stageChunks(stageCtx, doc, specs)
+	endStage()
 	if err != nil {
 		result = classifyResult(err)
 		return err
@@ -161,9 +167,9 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		return err
 	}
 
-	stageStart = time.Now()
-	vectors, err := p.embedChunks(ctx, chunks)
-	p.stageDuration(StageEmbed, time.Since(stageStart))
+	stageCtx, endStage = p.beginStage(ctx, job, StageEmbed)
+	vectors, err := p.embedChunks(stageCtx, chunks)
+	endStage()
 	if err != nil {
 		if IsPermanent(err) {
 			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed")
@@ -176,30 +182,33 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		return err
 	}
 
-	stageStart = time.Now()
-	if err := p.upsertVectors(ctx, doc, chunks, vectors); err != nil {
+	stageCtx, endStage = p.beginStage(ctx, job, StageUpsert)
+	err = p.upsertVectors(stageCtx, doc, chunks, vectors)
+	endStage()
+	if err != nil {
 		if IsPermanent(err) {
 			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed")
 		}
 		result = classifyResult(err)
 		return err
 	}
-	p.stageDuration(StageUpsert, time.Since(stageStart))
 	if err := p.afterStage(StageUpsert); err != nil {
 		result = classifyResult(err)
 		return err
 	}
 
-	stageStart = time.Now()
-	if err := p.db.MarkChunksIndexedByDocument(ctx, job.OrgID, job.DocumentID); err != nil {
+	finCtx, endStage := p.beginStage(ctx, job, StageFinalize)
+	if err := p.db.MarkChunksIndexedByDocument(finCtx, job.OrgID, job.DocumentID); err != nil {
+		endStage()
 		result = "error"
 		return err
 	}
-	if err := p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "ready"); err != nil {
+	if err := p.db.UpdateDocumentStatus(finCtx, job.OrgID, job.DocumentID, "ready"); err != nil {
+		endStage()
 		result = "error"
 		return err
 	}
-	p.stageDuration(StageFinalize, time.Since(stageStart))
+	endStage()
 	if err := p.afterStage(StageFinalize); err != nil {
 		result = classifyResult(err)
 		return err
@@ -218,8 +227,13 @@ func (p *Pipeline) ProcessDelete(ctx context.Context, job *jobs.Job, workerID st
 	totalStart := time.Now()
 	var result string
 	defer func() {
-		p.jobResult(result)
-		p.stageDuration("total", time.Since(totalStart))
+		if result == "" {
+			result = "error"
+		}
+		p.jobResult(job, result)
+		elapsed := time.Since(totalStart)
+		p.stageDuration(ctx, job, "total", elapsed)
+		observability.DefaultMetrics.ObserveIngestion(job.Operation, result, elapsed)
 	}()
 
 	stopRenew := p.startLeaseRenew(ctx, job.ID, workerID)
@@ -245,7 +259,10 @@ func (p *Pipeline) ProcessDelete(ctx context.Context, job *jobs.Job, workerID st
 		for i, c := range chunks {
 			ids[i] = c.ID
 		}
-		if err := p.vec.Delete(ctx, job.OrgID, ids); err != nil {
+		delCtx, endStage := p.beginStage(ctx, job, "delete_vectors")
+		err = p.vec.Delete(delCtx, job.OrgID, ids)
+		endStage()
+		if err != nil {
 			result = classifyResult(err)
 			return err
 		}
@@ -420,21 +437,42 @@ func (p *Pipeline) afterStage(stage string) error {
 	return p.AfterStage(stage)
 }
 
-func (p *Pipeline) stageDuration(stage string, d time.Duration) {
+func (p *Pipeline) beginStage(ctx context.Context, job *jobs.Job, stage string) (context.Context, func()) {
+	ctx, span := observability.Start(ctx, "ingest."+stage, observability.AttrStage.String(stage))
+	start := time.Now()
+	return ctx, func() {
+		elapsed := time.Since(start)
+		p.stageDuration(ctx, job, stage, elapsed)
+		if job != nil {
+			observability.DefaultMetrics.ObserveIngestionStage(job.Operation, stage, elapsed)
+		}
+		span.End()
+	}
+}
+
+func (p *Pipeline) stageDuration(ctx context.Context, job *jobs.Job, stage string, d time.Duration) {
 	if p.log == nil {
 		return
 	}
-	p.log.Info("ingest_stage_duration_seconds",
+	args := []any{
 		"stage", stage,
 		"duration_seconds", d.Seconds(),
-	)
+	}
+	if job != nil {
+		args = append(args, "job_id", job.ID.String(), "org_id", job.OrgID.String())
+	}
+	p.log.InfoContext(ctx, "ingest_stage_duration_seconds", args...)
 }
 
-func (p *Pipeline) jobResult(result string) {
+func (p *Pipeline) jobResult(job *jobs.Job, result string) {
 	if p.log == nil || result == "" {
 		return
 	}
-	p.log.Info("ingest_jobs_total", "result", result)
+	args := []any{"result", result}
+	if job != nil {
+		args = append(args, "job_id", job.ID.String(), "org_id", job.OrgID.String(), "operation", job.Operation)
+	}
+	p.log.Info("ingest_jobs_total", args...)
 }
 
 type permanentError struct {

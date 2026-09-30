@@ -29,7 +29,7 @@ WHERE id = (
     FOR UPDATE SKIP LOCKED
     LIMIT 1
 )
-RETURNING id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at
+RETURNING id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at, traceparent
 `
 
 type ClaimIngestionJobParams struct {
@@ -54,6 +54,7 @@ func (q *Queries) ClaimIngestionJob(ctx context.Context, arg ClaimIngestionJobPa
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
 }
@@ -133,19 +134,25 @@ func (q *Queries) DeadLetterIngestionJob(ctx context.Context, arg DeadLetterInge
 }
 
 const enqueueIngestionJob = `-- name: EnqueueIngestionJob :one
-INSERT INTO ingestion_jobs (org_id, document_id, operation, status)
-VALUES ($1, $2, $3, 'queued')
-RETURNING id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at
+INSERT INTO ingestion_jobs (org_id, document_id, operation, status, traceparent)
+VALUES ($1, $2, $3, 'queued', $4)
+RETURNING id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at, traceparent
 `
 
 type EnqueueIngestionJobParams struct {
-	OrgID      uuid.UUID
-	DocumentID uuid.UUID
-	Operation  string
+	OrgID       uuid.UUID
+	DocumentID  uuid.UUID
+	Operation   string
+	Traceparent *string
 }
 
 func (q *Queries) EnqueueIngestionJob(ctx context.Context, arg EnqueueIngestionJobParams) (IngestionJob, error) {
-	row := q.db.QueryRow(ctx, enqueueIngestionJob, arg.OrgID, arg.DocumentID, arg.Operation)
+	row := q.db.QueryRow(ctx, enqueueIngestionJob,
+		arg.OrgID,
+		arg.DocumentID,
+		arg.Operation,
+		arg.Traceparent,
+	)
 	var i IngestionJob
 	err := row.Scan(
 		&i.ID,
@@ -161,6 +168,7 @@ func (q *Queries) EnqueueIngestionJob(ctx context.Context, arg EnqueueIngestionJ
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
 }
@@ -200,7 +208,7 @@ func (q *Queries) FailIngestionJobRetry(ctx context.Context, arg FailIngestionJo
 }
 
 const getIngestionJob = `-- name: GetIngestionJob :one
-SELECT id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at FROM ingestion_jobs WHERE org_id = $1 AND id = $2
+SELECT id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at, traceparent FROM ingestion_jobs WHERE org_id = $1 AND id = $2
 `
 
 type GetIngestionJobParams struct {
@@ -225,12 +233,13 @@ func (q *Queries) GetIngestionJob(ctx context.Context, arg GetIngestionJobParams
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
 }
 
 const getLatestIngestionJobByDocument = `-- name: GetLatestIngestionJobByDocument :one
-SELECT id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at FROM ingestion_jobs
+SELECT id, org_id, document_id, operation, status, attempt_count, max_attempts, available_at, lease_expires_at, locked_by, last_error, created_at, updated_at, traceparent FROM ingestion_jobs
 WHERE org_id = $1 AND document_id = $2
 ORDER BY created_at DESC
 LIMIT 1
@@ -258,8 +267,53 @@ func (q *Queries) GetLatestIngestionJobByDocument(ctx context.Context, arg GetLa
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Traceparent,
 	)
 	return i, err
+}
+
+const ingestionQueueDepth = `-- name: IngestionQueueDepth :many
+SELECT status, count(*)::bigint AS depth
+FROM ingestion_jobs
+GROUP BY status
+`
+
+type IngestionQueueDepthRow struct {
+	Status string
+	Depth  int64
+}
+
+func (q *Queries) IngestionQueueDepth(ctx context.Context) ([]IngestionQueueDepthRow, error) {
+	rows, err := q.db.Query(ctx, ingestionQueueDepth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IngestionQueueDepthRow{}
+	for rows.Next() {
+		var i IngestionQueueDepthRow
+		if err := rows.Scan(&i.Status, &i.Depth); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const oldestQueuedJobAgeSeconds = `-- name: OldestQueuedJobAgeSeconds :one
+SELECT COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS age_seconds
+FROM ingestion_jobs
+WHERE status IN ('queued', 'retrying')
+`
+
+func (q *Queries) OldestQueuedJobAgeSeconds(ctx context.Context) (float64, error) {
+	row := q.db.QueryRow(ctx, oldestQueuedJobAgeSeconds)
+	var age_seconds float64
+	err := row.Scan(&age_seconds)
+	return age_seconds, err
 }
 
 const recoverStaleIngestionJobs = `-- name: RecoverStaleIngestionJobs :execrows

@@ -1,6 +1,6 @@
 -- name: EnqueueIngestionJob :one
-INSERT INTO ingestion_jobs (org_id, document_id, operation, status)
-VALUES ($1, $2, $3, 'queued')
+INSERT INTO ingestion_jobs (org_id, document_id, operation, status, traceparent)
+VALUES ($1, $2, $3, 'queued', $4)
 RETURNING *;
 
 -- name: GetIngestionJob :one
@@ -96,3 +96,13 @@ WHERE org_id = $1
   AND document_id = $2
   AND operation = $3
   AND status IN ('queued', 'retrying', 'running');
+
+-- name: IngestionQueueDepth :many
+SELECT status, count(*)::bigint AS depth
+FROM ingestion_jobs
+GROUP BY status;
+
+-- name: OldestQueuedJobAgeSeconds :one
+SELECT COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS age_seconds
+FROM ingestion_jobs
+WHERE status IN ('queued', 'retrying');

@@ -10,6 +10,7 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
 )
@@ -146,6 +147,14 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 		return out, err
 	}
 
+	ctx, span := observability.Start(ctx, "retrieval.retrieve",
+		observability.AttrOrgID.String(req.OrgID.String()),
+	)
+	defer span.End()
+	if req.QueryID != nil {
+		span.SetAttributes(observability.AttrQueryID.String(req.QueryID.String()))
+	}
+
 	expectedDim := compat.ExpectedEmbeddingDimension(s.cfg)
 	if expectedDim <= 0 {
 		// Tests may set EmbeddingDimension without a full provider profile.
@@ -154,45 +163,63 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 		}
 	}
 
-	attrs := s.baseAttrs(req, topK)
+	attrs := s.baseAttrs(ctx, req, topK)
 
 	start := time.Now()
-	embedded, err := EmbedQuestion(ctx, s.emb, clean, expectedDim, s.cfg.RetrievalEmbedTimeout)
-	s.observeStage(StageEmbed, time.Since(start), attrs)
+	stageCtx, stageSpan := observability.Start(ctx, "retrieval.embed")
+	embedded, err := EmbedQuestion(stageCtx, s.emb, clean, expectedDim, s.cfg.RetrievalEmbedTimeout)
+	observability.End(stageSpan, err)
+	s.observeStage(ctx, StageEmbed, time.Since(start), attrs)
 	if err != nil {
+		observability.End(span, err)
 		return out, err
 	}
 	attrs = append(attrs, slog.String("embedding_model", embedded.Model))
+	span.SetAttributes(
+		observability.AttrEmbeddingProvider.String(embedded.Provider),
+		observability.AttrEmbeddingModel.String(embedded.Model),
+	)
 
 	start = time.Now()
-	candidates, err := SearchVectors(ctx, s.vec, req.OrgID, embedded.Vector, topK)
-	s.observeStage(StageSearch, time.Since(start), attrs)
+	stageCtx, stageSpan = observability.Start(ctx, "retrieval.search")
+	candidates, err := SearchVectors(stageCtx, s.vec, req.OrgID, embedded.Vector, topK)
+	observability.End(stageSpan, err)
+	s.observeStage(ctx, StageSearch, time.Since(start), attrs)
 	if err != nil {
+		observability.End(span, err)
 		return out, err
 	}
 
 	start = time.Now()
-	hits, err := HydrateTrusted(ctx, s.docs, req.OrgID, candidates)
-	s.observeStage(StageFetch, time.Since(start), attrs)
+	stageCtx, stageSpan = observability.Start(ctx, "retrieval.fetch")
+	hits, err := HydrateTrusted(stageCtx, s.docs, req.OrgID, candidates)
+	observability.End(stageSpan, err)
+	s.observeStage(ctx, StageFetch, time.Since(start), attrs)
 	if err != nil {
+		observability.End(span, err)
 		return out, err
 	}
 
 	start = time.Now()
 	hits = ApplyRerank(hits, clean, hybrid, s.cfg.RetrievalHybridVectorWeight)
-	s.observeStage(StageRerank, time.Since(start), attrs)
+	s.observeStage(ctx, StageRerank, time.Since(start), attrs)
 
 	hits = SelectContext(hits, maxChunks, tokenBudget, s.cfg.RetrievalMinVectorScore)
 	selected := SelectedHits(hits)
 
 	if req.QueryID != nil {
 		if s.queries == nil {
-			return out, providers.NewError(providers.KindInvalidRequest, "query store is required when query_id is set")
+			err = providers.NewError(providers.KindInvalidRequest, "query store is required when query_id is set")
+			observability.End(span, err)
+			return out, err
 		}
 		start = time.Now()
-		err = PersistRetrievals(ctx, s.queries, req.OrgID, req.QueryID, hits)
-		s.observeStage(StagePersist, time.Since(start), attrs)
+		stageCtx, stageSpan = observability.Start(ctx, "retrieval.persist")
+		err = PersistRetrievals(stageCtx, s.queries, req.OrgID, req.QueryID, hits)
+		observability.End(stageSpan, err)
+		s.observeStage(ctx, StagePersist, time.Since(start), attrs)
 		if err != nil {
+			observability.End(span, err)
 			return out, err
 		}
 	}
@@ -205,7 +232,7 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 		TopK:              topK,
 		ContextCoverage:   contextCoverage(selected, tokenBudget),
 	}
-	s.observeTotals(attrs, len(hits), len(selected))
+	s.observeTotals(ctx, attrs, len(hits), len(selected))
 	return out, nil
 }
 
@@ -224,7 +251,7 @@ func contextCoverage(selected []ChunkHit, tokenBudget int) float64 {
 	return cov
 }
 
-func (s *Service) baseAttrs(req Request, topK int) []any {
+func (s *Service) baseAttrs(ctx context.Context, req Request, topK int) []any {
 	attrs := []any{
 		slog.String("org_id", req.OrgID.String()),
 		slog.Int("top_k", topK),
@@ -232,10 +259,13 @@ func (s *Service) baseAttrs(req Request, topK int) []any {
 	if req.QueryID != nil {
 		attrs = append(attrs, slog.String("query_id", req.QueryID.String()))
 	}
+	if id := observability.RequestIDFromContext(ctx); id != "" {
+		attrs = append(attrs, slog.String("request_id", id))
+	}
 	return attrs
 }
 
-func (s *Service) observeStage(stage string, d time.Duration, attrs []any) {
+func (s *Service) observeStage(ctx context.Context, stage string, d time.Duration, attrs []any) {
 	if s.log == nil {
 		return
 	}
@@ -243,21 +273,21 @@ func (s *Service) observeStage(stage string, d time.Duration, attrs []any) {
 		slog.String("stage", stage),
 		slog.Float64("duration_seconds", d.Seconds()),
 	}, attrs...)
-	s.log.Info("retrieval_stage_duration_seconds", args...)
+	s.log.InfoContext(ctx, "retrieval_stage_duration_seconds", args...)
 }
 
-func (s *Service) observeTotals(attrs []any, hitCount, selectedCount int) {
+func (s *Service) observeTotals(ctx context.Context, attrs []any, hitCount, selectedCount int) {
 	if s.log == nil {
 		return
 	}
 	hitArgs := append([]any{slog.Int("count", hitCount), slog.Int("hit_count", hitCount), slog.Int("selected_count", selectedCount)}, attrs...)
-	s.log.Info("retrieval_hits_total", hitArgs...)
+	s.log.InfoContext(ctx, "retrieval_hits_total", hitArgs...)
 
 	selArgs := append([]any{slog.Int("count", selectedCount), slog.Int("hit_count", hitCount), slog.Int("selected_count", selectedCount)}, attrs...)
-	s.log.Info("retrieval_selected_total", selArgs...)
+	s.log.InfoContext(ctx, "retrieval_selected_total", selArgs...)
 
 	if hitCount == 0 {
 		emptyArgs := append([]any{slog.Int("hit_count", 0), slog.Int("selected_count", 0)}, attrs...)
-		s.log.Info("retrieval_empty_total", emptyArgs...)
+		s.log.InfoContext(ctx, "retrieval_empty_total", emptyArgs...)
 	}
 }

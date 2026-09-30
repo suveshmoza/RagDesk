@@ -23,11 +23,12 @@ up: ## Start core services
 	$(COMPOSE) up -d --build postgres api worker frontend
 
 up-observe: ## Start core + observability profile
-	$(COMPOSE_OBSERVE) up -d --build postgres api worker frontend otel-collector prometheus jaeger grafana
+	OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 $(COMPOSE_OBSERVE) up -d --build postgres api worker frontend otel-collector prometheus jaeger grafana
 	@$(MAKE) wait-api
 	@echo "Grafana: http://127.0.0.1:3001 (see GRAFANA_ADMIN_* in .env)"
 	@echo "Jaeger:  http://127.0.0.1:16686"
 	@echo "Prometheus: http://127.0.0.1:9090"
+	@echo "API and worker /metrics stay on container port 9091 (not published to the host)."
 
 up-ollama: ## Start core + Ollama profile
 	$(COMPOSE_OLLAMA) up -d --build postgres api worker frontend ollama

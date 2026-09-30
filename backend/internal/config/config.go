@@ -27,6 +27,9 @@ type Config struct {
 	HTTPAddr        string
 	ShutdownTimeout time.Duration
 	LogLevel        string
+	MetricsAddr     string
+	OTELServiceName string
+	OTELEndpoint    string
 	DatabaseURL     string
 	// ReadyRequireDB controls whether /health/ready requires a live database.
 	ReadyRequireDB bool
@@ -111,6 +114,9 @@ func Load() (Config, error) {
 		HTTPAddr:              getenv("HTTP_ADDR", ":8080"),
 		ShutdownTimeout:       15 * time.Second,
 		LogLevel:              getenv("LOG_LEVEL", "info"),
+		MetricsAddr:           getenv("METRICS_ADDR", ":9091"),
+		OTELServiceName:       getenv("OTEL_SERVICE_NAME", "ragdesk"),
+		OTELEndpoint:          os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		DatabaseURL:           os.Getenv("DATABASE_URL"),
 		ReadyRequireDB:        getenvBool("READY_REQUIRE_DB", false),
 		ReadyRequireProviders: getenvBool("READY_REQUIRE_PROVIDERS", false),
@@ -243,6 +249,13 @@ func (c Config) Validate() error {
 	case "debug", "info", "warn", "error":
 	default:
 		return fmt.Errorf("LOG_LEVEL must be one of debug, info, warn, error")
+	}
+
+	if strings.TrimSpace(c.MetricsAddr) == "" {
+		return fmt.Errorf("METRICS_ADDR must not be empty")
+	}
+	if strings.TrimSpace(c.OTELServiceName) == "" {
+		return fmt.Errorf("OTEL_SERVICE_NAME must not be empty")
 	}
 
 	if c.ShutdownTimeout <= 0 {
@@ -428,6 +441,9 @@ func (c Config) Redacted() map[string]any {
 		"http_addr":                            c.HTTPAddr,
 		"shutdown_timeout":                     c.ShutdownTimeout.String(),
 		"log_level":                            c.LogLevel,
+		"metrics_addr":                         c.MetricsAddr,
+		"otel_service_name":                    c.OTELServiceName,
+		"otel_endpoint_set":                    strings.TrimSpace(c.OTELEndpoint) != "",
 		"database_url_set":                     strings.TrimSpace(c.DatabaseURL) != "",
 		"ready_require_db":                     c.ReadyRequireDB,
 		"ready_require_providers":              c.ReadyRequireProviders,

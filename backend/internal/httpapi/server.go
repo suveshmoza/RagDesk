@@ -12,12 +12,11 @@ import (
 
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
 	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
+	"go.opentelemetry.io/otel/codes"
+	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 )
-
-type ctxKey string
-
-const requestIDKey ctxKey = "request_id"
 
 // DBChecker verifies database readiness without exposing connection details.
 type DBChecker func(ctx context.Context) error
@@ -105,23 +104,85 @@ func requestIDMiddleware(log *slog.Logger, next http.Handler) http.Handler {
 			id = newRequestID()
 		}
 		w.Header().Set("X-Request-ID", id)
-		ctx := context.WithValue(r.Context(), requestIDKey, id)
-		start := time.Now()
-		next.ServeHTTP(w, r.WithContext(ctx))
-		log.Info("request",
-			"request_id", id,
-			"method", r.Method,
-			"path", r.URL.Path,
-			"duration_ms", time.Since(start).Milliseconds(),
+		ctx := observability.WithRequestID(r.Context(), id)
+		ctx, span := observability.Start(ctx, "http.request",
+			semconv.HTTPRequestMethodKey.String(r.Method),
 		)
+		sw := &statusWriter{ResponseWriter: w}
+		start := time.Now()
+		// ServeMux writes Pattern on the request it receives. WithContext
+		// returns a copy, so the route has to be read from that copy.
+		req := r.WithContext(ctx)
+		defer func() {
+			route := req.Pattern
+			if route == "" {
+				route = "unmatched"
+			}
+			status := sw.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+			// ServeMux Pattern already starts with the method ("GET /health/live").
+			spanName := route
+			if route == "unmatched" {
+				spanName = req.Method + " unmatched"
+			}
+			span.SetName(spanName)
+			span.SetAttributes(
+				semconv.HTTPRoute(route),
+				semconv.HTTPResponseStatusCode(status),
+			)
+			if status >= 500 {
+				span.SetStatus(codes.Error, "error")
+			}
+			span.End()
+			observability.DefaultMetrics.ObserveHTTP(req.Method, route, status, time.Since(start))
+			if log != nil {
+				log.InfoContext(ctx, "request",
+					"request_id", id,
+					"method", req.Method,
+					"route", route,
+					"status", status,
+					"duration_ms", time.Since(start).Milliseconds(),
+				)
+			}
+		}()
+		next.ServeHTTP(sw, req)
 	})
 }
 
-func RequestIDFromContext(ctx context.Context) string {
-	if v, ok := ctx.Value(requestIDKey).(string); ok {
-		return v
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if !w.wrote {
+		w.status = code
+		w.wrote = true
 	}
-	return ""
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.status = http.StatusOK
+		w.wrote = true
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func RequestIDFromContext(ctx context.Context) string {
+	return observability.RequestIDFromContext(ctx)
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
