@@ -54,6 +54,24 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 	return i, err
 }
 
+const getAnyUserByOrg = `-- name: GetAnyUserByOrg :one
+SELECT id, org_id, email, role, password_hash, created_at FROM users WHERE org_id = $1 ORDER BY created_at ASC LIMIT 1
+`
+
+func (q *Queries) GetAnyUserByOrg(ctx context.Context, orgID uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, getAnyUserByOrg, orgID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Email,
+		&i.Role,
+		&i.PasswordHash,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT id, org_id, email, role, password_hash, created_at FROM users WHERE org_id = $1 AND email = $2
 `

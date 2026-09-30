@@ -121,6 +121,21 @@ func (s *Store) ensureEvalDataset(ctx context.Context, orgID uuid.UUID, ds EvalD
 	return inserted, nil
 }
 
+func (s *Store) SetEvalCaseChunkIDs(ctx context.Context, datasetID uuid.UUID, caseKey string, chunkIDs []uuid.UUID) error {
+	if chunkIDs == nil {
+		chunkIDs = []uuid.UUID{}
+	}
+	err := s.q.SetEvalCaseChunkIDs(ctx, sqlc.SetEvalCaseChunkIDsParams{
+		DatasetID:        datasetID,
+		CaseKey:          caseKey,
+		ExpectedChunkIds: chunkIDs,
+	})
+	if err != nil {
+		return store.MapError(err)
+	}
+	return nil
+}
+
 func (s *Store) ListEvalCasesByDataset(ctx context.Context, datasetID uuid.UUID) ([]EvalCase, error) {
 	return mapped(s.q.ListEvalCasesByDataset(ctx, datasetID))
 }

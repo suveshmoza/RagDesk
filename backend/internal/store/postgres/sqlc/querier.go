@@ -37,6 +37,7 @@ type Querier interface {
 	FailIngestionJobRetry(ctx context.Context, arg FailIngestionJobRetryParams) (int64, error)
 	FinishEvalRun(ctx context.Context, arg FinishEvalRunParams) (EvalRun, error)
 	FinishQuery(ctx context.Context, arg FinishQueryParams) (int64, error)
+	GetAnyUserByOrg(ctx context.Context, orgID uuid.UUID) (User, error)
 	GetChunksByIDs(ctx context.Context, arg GetChunksByIDsParams) ([]Chunk, error)
 	GetDocument(ctx context.Context, arg GetDocumentParams) (Document, error)
 	GetDocumentByContentHash(ctx context.Context, arg GetDocumentByContentHashParams) (Document, error)
@@ -70,6 +71,7 @@ type Querier interface {
 	OldestQueuedJobAgeSeconds(ctx context.Context) (float64, error)
 	RecoverStaleIngestionJobs(ctx context.Context) (int64, error)
 	RenewLease(ctx context.Context, arg RenewLeaseParams) (int64, error)
+	SetEvalCaseChunkIDs(ctx context.Context, arg SetEvalCaseChunkIDsParams) error
 	UpdateDocumentStatus(ctx context.Context, arg UpdateDocumentStatusParams) (int64, error)
 	UpdateIngestionJobMaxAttempts(ctx context.Context, arg UpdateIngestionJobMaxAttemptsParams) (int64, error)
 	UpsertFeedback(ctx context.Context, arg UpsertFeedbackParams) (Feedback, error)

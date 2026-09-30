@@ -14,6 +14,11 @@ INSERT INTO eval_cases (
 ) VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
+-- name: SetEvalCaseChunkIDs :exec
+UPDATE eval_cases
+SET expected_chunk_ids = $3
+WHERE dataset_id = $1 AND case_key = $2;
+
 -- name: ListEvalCasesByDataset :many
 SELECT * FROM eval_cases
 WHERE dataset_id = $1

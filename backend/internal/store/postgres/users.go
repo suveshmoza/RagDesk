@@ -24,6 +24,10 @@ func (s *Store) GetUserByID(ctx context.Context, orgID, userID uuid.UUID) (User,
 	}))
 }
 
+func (s *Store) GetAnyUserByOrg(ctx context.Context, orgID uuid.UUID) (User, error) {
+	return mapped(s.q.GetAnyUserByOrg(ctx, orgID))
+}
+
 func (s *Store) GetUserByEmail(ctx context.Context, orgID uuid.UUID, email string) (User, error) {
 	return mapped(s.q.GetUserByEmail(ctx, sqlc.GetUserByEmailParams{
 		OrgID: orgID,

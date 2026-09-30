@@ -334,3 +334,20 @@ func (q *Queries) ListEvalResultsByRun(ctx context.Context, runID uuid.UUID) ([]
 	}
 	return items, nil
 }
+
+const setEvalCaseChunkIDs = `-- name: SetEvalCaseChunkIDs :exec
+UPDATE eval_cases
+SET expected_chunk_ids = $3
+WHERE dataset_id = $1 AND case_key = $2
+`
+
+type SetEvalCaseChunkIDsParams struct {
+	DatasetID        uuid.UUID
+	CaseKey          string
+	ExpectedChunkIds []uuid.UUID
+}
+
+func (q *Queries) SetEvalCaseChunkIDs(ctx context.Context, arg SetEvalCaseChunkIDsParams) error {
+	_, err := q.db.Exec(ctx, setEvalCaseChunkIDs, arg.DatasetID, arg.CaseKey, arg.ExpectedChunkIds)
+	return err
+}
