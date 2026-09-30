@@ -50,8 +50,17 @@ type Manifest struct {
 }
 
 type Source struct {
-	Doc         string `json:"doc"`
-	HeadingPath string `json:"heading_path"`
+	Doc         string   `json:"doc"`
+	HeadingPath string   `json:"heading_path"`
+	Grade       *float64 `json:"grade,omitempty"`
+}
+
+// GradeValue is the source grade used for nDCG. A missing grade defaults to 1.
+func GradeValue(s Source) float64 {
+	if s.Grade == nil {
+		return 1
+	}
+	return *s.Grade
 }
 
 type Case struct {
