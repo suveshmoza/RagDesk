@@ -14,6 +14,7 @@ const (
 	FailureTimeout     = "timeout"
 	FailureUnavailable = "unavailable"
 	FailureError       = "error"
+	FailureJudgeParse  = "judge_parse"
 )
 
 // AbstentionCorrect is true when the case's expect_abstain matches Decision.Abstained.
