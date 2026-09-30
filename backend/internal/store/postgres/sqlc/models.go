@@ -52,14 +52,18 @@ type EvalCase struct {
 	ExpectedChunkIds []uuid.UUID
 	Tags             []string
 	CreatedAt        time.Time
+	CaseKey          string
+	ExpectedSources  json.RawMessage
+	ExpectAbstain    bool
 }
 
 type EvalDataset struct {
-	ID        uuid.UUID
-	OrgID     uuid.UUID
-	Name      string
-	Version   string
-	CreatedAt time.Time
+	ID          uuid.UUID
+	OrgID       uuid.UUID
+	Name        string
+	Version     string
+	CreatedAt   time.Time
+	ContentHash string
 }
 
 type EvalResult struct {
@@ -74,6 +78,13 @@ type EvalResult struct {
 	CitationCorrectness *float64
 	LatencyMs           *int32
 	JudgeReason         *string
+	Ndcg                *float64
+	AbstentionCorrect   *bool
+	PromptTokens        *int32
+	CompletionTokens    *int32
+	EstimatedCostUsd    *float64
+	Failed              bool
+	FailureKind         *string
 }
 
 type EvalRun struct {

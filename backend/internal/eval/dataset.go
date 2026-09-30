@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/suveshmoza/ragdesk/backend/internal/store"
 )
 
 const topicPrefix = "topic:"
@@ -35,9 +37,11 @@ var (
 	ErrNoCases                  = errors.New("no cases")
 	ErrEmptyManifestName        = errors.New("manifest name is empty")
 	ErrVersionMismatch          = errors.New("manifest version does not match directory")
-	ErrDatasetChanged           = errors.New("dataset version already loaded with a different content hash")
 	ErrEmptyHash                = errors.New("empty dataset hash")
 )
+
+// ErrDatasetChanged is the sentinel EnsureEvalDataset returns when a version is rewritten.
+var ErrDatasetChanged = store.ErrDatasetChanged
 
 type Manifest struct {
 	Name    string `json:"name"`

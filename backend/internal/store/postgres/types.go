@@ -27,4 +27,10 @@ type (
 	DashboardLiveFeedbackSeriesRow    = sqlc.DashboardLiveFeedbackSeriesRow
 	DashboardLiveKnowledgeGapsParams  = sqlc.DashboardLiveKnowledgeGapsParams
 	DashboardLiveKnowledgeGapsRow     = sqlc.DashboardLiveKnowledgeGapsRow
+	EvalDataset                       = sqlc.EvalDataset
+	EvalCase                          = sqlc.EvalCase
+	EvalRun                           = sqlc.EvalRun
+	EvalResult                        = sqlc.EvalResult
+	InsertEvalRunParams               = sqlc.InsertEvalRunParams
+	InsertEvalResultParams            = sqlc.InsertEvalResultParams
 )

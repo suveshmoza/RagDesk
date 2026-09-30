@@ -8,8 +8,9 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("not found")
-	ErrConflict = errors.New("conflict")
+	ErrNotFound       = errors.New("not found")
+	ErrConflict       = errors.New("conflict")
+	ErrDatasetChanged = errors.New("dataset version already loaded with a different content hash")
 )
 
 // MapError converts driver errors into stable sentinels.
