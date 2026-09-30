@@ -7,7 +7,8 @@ Sample knowledge base and eval fixtures for local demos and eval.
 | Path | Purpose |
 | --- | --- |
 | `docs/*.md` | Seed documents (`source_type=seed`) |
-| `eval/cases.json` | Initial question fixtures (`answerable` / `unanswerable` / `ambiguous`) |
+| `eval/v1/manifest.json` | Dataset name and version. A content change requires a new version directory. |
+| `eval/v1/cases.json` | Question fixtures. Tags include a category plus `topic:*`. Sources are a doc filename and heading path, not chunk ids. |
 
 ## Loading
 

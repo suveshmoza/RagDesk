@@ -1,0 +1,5 @@
+{
+  "name": "seed",
+  "version": "v1",
+  "notes": "Questions over the seed Markdown corpus. Source labels are a doc filename plus heading path, resolved to chunk ids when a run starts. Editing cases requires a new version directory."
+}
