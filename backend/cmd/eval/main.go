@@ -62,7 +62,7 @@ func run() error {
 		return fmt.Errorf("config: %w", err)
 	}
 	log := observability.NewLogger(cfg.LogLevel)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 	defer cancel()
 
 	pool, err := postgres.OpenPool(ctx, cfg.DatabaseURL)

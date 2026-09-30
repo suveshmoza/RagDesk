@@ -178,8 +178,10 @@ func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []
 	var security error
 
 	if slices.Contains(c.Tags, "tenant-isolation") {
-		other, err := r.Retrieval.Retrieve(ctx, retrieval.Request{
-			OrgID: r.OtherOrgID, UserID: r.UserID, Question: c.Question, TopK: r.TopK,
+		other, err := retryProvider(ctx, func() (retrieval.Result, error) {
+			return r.Retrieval.Retrieve(ctx, retrieval.Request{
+				OrgID: r.OtherOrgID, UserID: r.UserID, Question: c.Question, TopK: r.TopK,
+			})
 		})
 		if err != nil {
 			out.Report = failReport(out.Report, start, err)
@@ -190,8 +192,10 @@ func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []
 		}
 	}
 
-	result, err := r.Retrieval.Retrieve(ctx, retrieval.Request{
-		OrgID: r.OrgID, UserID: r.UserID, Question: c.Question, QueryID: queryID, TopK: r.TopK,
+	result, err := retryProvider(ctx, func() (retrieval.Result, error) {
+		return r.Retrieval.Retrieve(ctx, retrieval.Request{
+			OrgID: r.OrgID, UserID: r.UserID, Question: c.Question, QueryID: queryID, TopK: r.TopK,
+		})
 	})
 	if err != nil {
 		out.Report = failReport(out.Report, start, err)
@@ -212,7 +216,9 @@ func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []
 	var usage llm.Usage
 	if !decision.Abstained {
 		if req, ok := r.Assemble.ToGenerateRequest(decision, 0); ok {
-			gen, err := r.LLM.Generate(ctx, req)
+			gen, err := retryProvider(ctx, func() (llm.GenerateResult, error) {
+				return r.LLM.Generate(ctx, req)
+			})
 			if err != nil {
 				out.Report = failReport(out.Report, start, err)
 				applySecurity(&out.Report, security)
@@ -247,9 +253,11 @@ func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []
 	out.Report.LatencyMs = LatencyMs(time.Since(start))
 
 	if r.JudgeOn && security == nil {
-		verdict, err := Judge(ctx, r.LLM, JudgeInput{
-			Question: c.Question, ExpectedAnswer: c.ExpectedAnswer,
-			ExpectAbstain: c.ExpectAbstain, Sources: selectedTexts(result.Selected),
+		verdict, err := retryProvider(ctx, func() (Verdict, error) {
+			return Judge(ctx, r.LLM, JudgeInput{
+				Question: c.Question, ExpectedAnswer: c.ExpectedAnswer,
+				ExpectAbstain: c.ExpectAbstain, Sources: selectedTexts(result.Selected),
+			})
 		})
 		if err != nil {
 			out.Report = failReport(out.Report, start, err)

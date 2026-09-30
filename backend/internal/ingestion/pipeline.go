@@ -358,7 +358,9 @@ func (p *Pipeline) embedChunks(ctx context.Context, chunks []postgres.Chunk) ([]
 			end = len(texts)
 		}
 		g.Go(func() error {
-			vecs, err := p.emb.Embed(gctx, texts[start:end])
+			vecs, err := providers.Retry(gctx, 4, []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second}, func() ([][]float32, error) {
+				return p.emb.Embed(gctx, texts[start:end])
+			})
 			if err != nil {
 				return err
 			}
