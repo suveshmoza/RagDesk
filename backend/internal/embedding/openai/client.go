@@ -102,8 +102,9 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 	}
 
 	body, err := json.Marshal(map[string]any{
-		"model": c.model,
-		"input": texts,
+		"model":      c.model,
+		"input":      texts,
+		"dimensions": c.dimensions,
 	})
 	if err != nil {
 		return nil, providers.InvalidRequest(err)
