@@ -1,10 +1,9 @@
 'use client';
 
-import { CircleAlertIcon, FileIcon, SparkleIcon, TriangleAlertIcon } from 'lucide-react';
+import { CircleAlertIcon, FileIcon, TriangleAlertIcon } from 'lucide-react';
 
 import { SafeMarkdown } from '@/components/SafeMarkdown';
 import type { QuerySSECitation } from '@/lib/api';
-import { cn } from '@/lib/utils';
 
 import { AnswerActions } from './answer-actions';
 import { linkCitations, plainCitations, sourceAnchor } from './citations';
@@ -22,15 +21,6 @@ export function ChatTurn({ turn }: { turn: Turn }) {
         </p>
       </div>
       <div className='flex gap-3'>
-        <span
-          aria-hidden
-          className='grid size-8.5 shrink-0 place-items-center rounded-xl bg-grad-assistant text-on-grad'
-        >
-          <SparkleIcon
-            strokeWidth={1.7}
-            className='size-4'
-          />
-        </span>
         <div
           className='min-w-0 flex-1 pt-1'
           aria-busy={turn.status === 'pending'}
@@ -122,26 +112,8 @@ function AssistantBody({ turn }: { turn: Turn }) {
   );
 }
 
-function ThinkDot({ delayClass, className }: { delayClass?: string; className?: string }) {
-  return (
-    <span className={cn('motion-safe:animate-think-hop', delayClass, className)}>
-      <span className={cn('block size-1.5 animate-think-dot rounded-full bg-pri', delayClass)} />
-    </span>
-  );
-}
-
 function Thinking() {
-  return (
-    <p className='flex items-center gap-1.25 text-mute'>
-      <ThinkDot />
-      <ThinkDot delayClass='[animation-delay:150ms]' />
-      <ThinkDot
-        delayClass='[animation-delay:300ms]'
-        className='mr-1.5'
-      />
-      Searching your documents…
-    </p>
-  );
+  return <p className='shimmer text-sm text-muted-foreground'>Generating response&hellip;</p>;
 }
 
 function Sources({
