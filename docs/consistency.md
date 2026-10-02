@@ -1,20 +1,20 @@
-# Consistency model
+# How data stays in sync
 
-Postgres is the source of truth for documents, chunks, jobs, queries, and, with pgvector, embeddings. Work that calls a provider runs outside the request in the ingest worker. The model has three properties:
+Postgres is the copy that matters for documents, chunks, jobs, questions, and (through pgvector) embeddings. Work that calls a model runs in the ingest worker, outside the HTTP request. Three rules hold:
 
 - An accepted upload or delete always has a job.
-- Every job is safe to run more than once.
-- A periodic reconciler repairs states that a crash can leave behind.
+- Running a job twice leaves the same result as running it once.
+- A periodic cleanup pass repairs states a crash can leave behind.
 
-There is no exactly-once guarantee across Postgres and a remote vector store. With pgvector both live in the same database, and chunk deletes cascade to their vectors.
+A job may run more than once. That is safe. With pgvector, chunks and their vectors live in the same database, and deleting a chunk deletes its vector too.
 
 ## Document status
 
 ```mermaid
 stateDiagram-v2
     [*] --> pending: upload (document + index job in one transaction)
-    pending --> indexing: worker claims job
-    indexing --> ready: chunks embedded and upserted
+    pending --> indexing: worker takes the job
+    indexing --> ready: chunks embedded and saved
     indexing --> failed: permanent error
     failed --> pending: admin retry
     ready --> deleting: admin delete
@@ -22,67 +22,67 @@ stateDiagram-v2
     failed --> deleting: admin delete
     indexing --> deleting: admin delete
     deleting --> [*]: worker deletes vectors, then the row
-    ready --> failed: reconciler finds zero chunks
+    ready --> failed: cleanup finds zero chunks
 ```
 
-| Status     | Meaning                                                                                                             | Searchable |
-| ---------- | ------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `pending`  | Accepted, index job queued.                                                                                         | no         |
-| `indexing` | The worker is chunking and embedding. It is also left here when retryable failures use up every attempt; see below. | no         |
-| `ready`    | Chunks and vectors are present.                                                                                     | yes        |
-| `failed`   | Permanent error, such as empty content, a provider auth failure, or a dimension mismatch.                           | no         |
-| `deleting` | Delete accepted; the worker has not finished.                                                                       | no         |
+| Status     | Meaning                                                                                                      | Used in answers |
+| ---------- | ------------------------------------------------------------------------------------------------------------ | --------------- |
+| `pending`  | Accepted, index job queued.                                                                                  | no              |
+| `indexing` | The worker is splitting and embedding. A document also stays here when every retry has been used; see below. | no              |
+| `ready`    | Chunks and vectors are present.                                                                              | yes             |
+| `failed`   | Permanent error, such as empty content, a bad API key, or a vector of the wrong length.                      | no              |
+| `deleting` | Delete accepted; the worker has not finished.                                                                | no              |
 
-Only `ready` documents reach an answer. Retrieval drops any hit whose document is in another status, or whose vector was built from an older document version.
+Only `ready` documents can appear in an answer. Search drops any hit whose document is in another status, or whose vector was built from an older version of the document.
 
 ## Job queue
 
-`ingestion_jobs` is the queue. Operations are `index` and `delete`.
+`ingestion_jobs` is the queue. The two operations are `index` and `delete`.
 
-| Job status  | Meaning                                                         |
-| ----------- | --------------------------------------------------------------- |
-| `queued`    | Waiting for a worker.                                           |
-| `running`   | Claimed. `lease_expires_at` is set.                             |
-| `retrying`  | Failed with a retryable error; `available_at` is in the future. |
-| `succeeded` | Done.                                                           |
-| `dead`      | Out of attempts, or failed permanently.                         |
+| Job status  | Meaning                                                           |
+| ----------- | ----------------------------------------------------------------- |
+| `queued`    | Waiting for a worker.                                             |
+| `running`   | Taken. `lease_expires_at` is when the hold runs out.              |
+| `retrying`  | Failed in a way that can be tried again. `available_at` is later. |
+| `succeeded` | Done.                                                             |
+| `dead`      | Out of attempts, or failed in a way that will not succeed later.  |
 
-- **Claim.** Workers use `FOR UPDATE SKIP LOCKED`, so two workers never take the same job. Each claim takes a one-minute lease, renewed every 30 seconds while the job runs. A job has 10 minutes in total before its context is cancelled.
-- **Retry.** A retryable failure (timeout, rate limit, unavailable) increments `attempt_count` and schedules the next attempt with exponential backoff and jitter. The backoff runs from 1 second up to a cap of 1 minute. After `max_attempts` (5) the job is `dead`.
-- **Permanent failure.** Auth, invalid-request, and not-found errors move the job straight to `dead` and the document to `failed`.
-- **Exhausted retries.** When a retryable failure uses up every attempt, the job is `dead` but the document stays `indexing`. The admin retry endpoint accepts this case.
-- **Trace context.** Each job stores the enqueuing request's `traceparent`, so the worker's spans join the upload trace.
+- **Take a job.** Workers lock a row and skip rows another worker already holds, so two workers never take the same job. Each take holds the job for one minute and renews that hold every 30 seconds. A job is cancelled after 10 minutes of work.
+- **Retry.** A failure that can succeed later (timeout, rate limit, provider down) increases `attempt_count` and waits before the next try. The wait starts at 1 second, grows each time, adds a little randomness, and caps at 1 minute. After `max_attempts` (5) the job is `dead`.
+- **Permanent failure.** A bad API key, a request the provider rejects, or a not-found error moves the job straight to `dead` and the document to `failed`. A model that is not loaded is different: the provider returns "unavailable", and that is retried.
+- **Retries used up.** When a retryable failure uses every attempt, the job is `dead` and the document stays `indexing`. The admin retry endpoint accepts this case.
+- **Trace id.** Each job stores the upload request's trace id, so the worker's trace continues the upload.
 
-Within one job, each embedding batch also retries up to four times (5 s, 15 s, 45 s) before the job-level retry takes over.
+Inside one job, each embedding batch is also tried up to four times (waits of 5 s, 15 s, and 45 s) before the job-level retry takes over.
 
-## Idempotency
+## Safe to repeat
 
-- **Upload.** The canonical content hash is unique per org. Re-uploading the same text returns `409` with the existing document id. `make seed` relies on this to skip documents already loaded.
-- **Index.** Staging deletes the document's existing chunks and inserts the new set in one transaction. Vectors are upserted by chunk id. Running an index job twice leaves one set of chunks and vectors.
-- **Delete.** A missing document is a successful no-op. A second delete request while one is active returns the existing job instead of enqueuing another.
-- **Retry.** Allowed only when the document is `failed`, or its latest job is `dead`. It is refused for `deleting`.
+- **Upload.** The hash of the normalized text is unique per organization. Uploading the same text again returns `409` with the existing document id. `make seed` uses this to skip documents already loaded.
+- **Index.** The job deletes that document's chunks and inserts the new set in one transaction. Vectors are saved by chunk id, replacing any previous vector for that id. Running an index job twice leaves one set of chunks and vectors.
+- **Delete.** A missing document counts as success. A second delete while one is already running returns the existing job.
+- **Retry.** Allowed only when the document is `failed`, or its latest job is `dead`. Refused while the document is `deleting`.
 
-## Deletes are eventually consistent
+## Deletes finish in two steps
 
-`DELETE /api/v1/admin/documents/{id}` marks the document `deleting`, enqueues a `delete` job in the same transaction, and returns `202`. The document leaves search immediately because it is no longer `ready`. The worker then:
+`DELETE /api/v1/admin/documents/{id}` marks the document `deleting`, queues a `delete` job in the same transaction, and returns `202`. The document leaves search immediately because it is no longer `ready`. The worker then:
 
-1. deletes the document's vectors from the vector store,
+1. deletes the document's vectors,
 2. deletes the document row.
 
-Chunks, pgvector embeddings, ingestion jobs, and `query_retrievals` rows cascade from the document row. The UI shows `deleting` until the row is gone.
+Chunks, pgvector embeddings, ingestion jobs, and `query_retrievals` rows are removed with the document row. The UI shows `deleting` until the row is gone.
 
-What a delete does not remove is in [Data retention and deletion](data-retention.md).
+What a delete leaves behind is in [Data retention and deletion](data-retention.md).
 
-## Reconciliation
+## Cleanup pass
 
-The worker runs a reconcile pass every `RECONCILE_EVERY_SEC` (default 30):
+The worker runs a cleanup every `RECONCILE_EVERY_SEC` (default 30 seconds):
 
-1. `running` jobs whose lease expired go back to `retrying`. This covers a worker that crashed mid-job.
+1. `running` jobs whose hold has expired go back to `retrying`. This covers a worker that crashed mid-job.
 2. `ready` documents with zero chunks become `failed`.
-3. Documents stuck in `deleting` longer than `RECONCILE_STUCK_DELETING_MIN` (default 10) with no active delete job get a new delete job.
+3. Documents stuck in `deleting` longer than `RECONCILE_STUCK_DELETING_MIN` (default 10 minutes) with no active delete job get a new delete job.
 
-Each pass handles up to 100 rows per step. A full scan for orphan vectors is not implemented. With pgvector, cascades prevent orphans. [Vector drift](runbooks/vector-drift.md) has SQL to check.
+Each pass handles up to 100 rows per step. A full scan for leftover vectors is not built. With pgvector, deleting a chunk deletes its vector, so leftovers should not remain. [Vector drift](runbooks/vector-drift.md) has SQL to check.
 
-## Query records
+## Question records
 
-Each question inserts a `queries` row as `streaming` before any provider call, and finishes it as `completed`, `failed`, or `cancelled`. The finish write uses its own short timeout, so a client disconnect still records `cancelled`. Eval runs write the same rows with `origin=eval`. Dashboard aggregates read only `origin=live`.
+Each question inserts a `queries` row as `streaming` before any model call, and finishes it as `completed`, `failed`, or `cancelled`. The finish write uses its own short timeout, so a client disconnect still records `cancelled`. Eval runs write the same rows with `origin=eval`. Dashboard totals read only `origin=live`.

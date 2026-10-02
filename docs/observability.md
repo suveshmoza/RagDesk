@@ -1,6 +1,6 @@
-# Observability
+# Logs, traces, and metrics
 
-RagDesk system telemetry is separate from the product dashboard. The dashboard answers "did this help the user?" Traces, metrics, and logs answer "where did the time go, and what failed?"
+The dashboard shows whether an answer helped. Logs, traces, and metrics show where the time went and what failed. A trace is the timeline of one request. Open Jaeger to read it.
 
 ## Local stack
 
@@ -8,59 +8,43 @@ RagDesk system telemetry is separate from the product dashboard. The dashboard a
 make up-observe
 ```
 
-| Surface    | URL                                              | What it shows                                                                                      |
-| ---------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Grafana    | [http://127.0.0.1:3001](http://127.0.0.1:3001)   | Provisioned RagDesk overview. Credentials are `GRAFANA_ADMIN_*` in `.env`.                         |
-| Jaeger     | [http://127.0.0.1:16686](http://127.0.0.1:16686) | Query and ingestion traces.                                                                        |
-| Prometheus | [http://127.0.0.1:9090](http://127.0.0.1:9090)   | Metrics and alert rules. Alerts show in the Prometheus UI. There is no Alertmanager in this phase. |
+| Tool       | URL                                              | What it shows                                                            |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------ |
+| Grafana    | [http://127.0.0.1:3001](http://127.0.0.1:3001)   | RagDesk overview. Sign in with `GRAFANA_ADMIN_*` from `.env`.            |
+| Jaeger     | [http://127.0.0.1:16686](http://127.0.0.1:16686) | Timelines for questions and document indexing.                           |
+| Prometheus | [http://127.0.0.1:9090](http://127.0.0.1:9090)   | Metrics and alert rules. Alerts show here. There is no Alertmanager yet. |
 
-`make up-observe` sets `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` for that command. `make up` leaves the endpoint empty, so the API and worker do not export traces.
+`make up-observe` sends traces to `http://otel-collector:4318`. `make up` does not send traces.
 
-API and worker expose Prometheus on `METRICS_ADDR` (default `:9091`) on a listener that is not the public API port. Compose does not publish 9091 to the host. Prometheus scrapes `api:9091` and `worker:9091` on the Docker network.
+The API and worker serve metrics on `METRICS_ADDR` (default `:9091`). That port is not published to your machine. Prometheus reads `api:9091` and `worker:9091` inside Docker. Metrics stay on that port. They are not sent with the traces.
 
-If you run the API and worker on the host at the same time, set `METRICS_ADDR=:9092` on the worker. Point a local collector at `http://127.0.0.1:4318` only when `make up-observe` has published the collector ports.
+If you run the API and the worker on the host together, set `METRICS_ADDR=:9092` on the worker so they do not share a port.
 
-## Metrics are Prometheus
+## How many traces are kept
 
-API and worker metrics are Prometheus instruments served on `METRICS_ADDR`. They are not OpenTelemetry metrics, and the collector pipeline carries traces only.
+When traces are being sent and `OTEL_TRACES_SAMPLER` is unset:
 
-## Sampling
+- `APP_ENV=production` keeps about 1 in 10 traces.
+- Any other `APP_ENV` keeps every trace.
 
-When an endpoint is set and `OTEL_TRACES_SAMPLER` is unset:
+Set `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` to change this. Common values are `always_on`, `always_off`, and `traceidratio`.
 
-- `APP_ENV=production` uses parent-based trace-id ratio sampling at `0.1`.
-- Any other `APP_ENV` uses the SDK default, parent-based always-on.
-
-Set `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` to override both cases. The SDK reads those variables (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`).
-
-The exporter URL also comes from the SDK. `OTEL_EXPORTER_OTLP_ENDPOINT` is a base URL and the SDK appends `/v1/traces`. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, when set, is the full traces URL.
-
-## Span and attribute conventions
-
-HTTP spans are named `METHOD /route` and use `http.request.method`, `http.route`, and `http.response.status_code`.
-
-Application attributes use the `ragdesk.` prefix: `ragdesk.org_id`, `ragdesk.job_id`, `ragdesk.query_id`, `ragdesk.stage`, `ragdesk.operation`, `ragdesk.provider`, and `ragdesk.model`.
-
-LLM spans use `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`. Prompts and completions are not attributes.
-
-Database spans come from the Postgres driver. Query arguments are omitted. Before a span leaves the process, status text is replaced with the fixed word `error`, and `exception.message` and `exception.stacktrace` are dropped.
-
-A query the caller cancels is outcome `cancelled`. It is not an error span and it is not counted in the provider-failure alert.
+`OTEL_EXPORTER_OTLP_ENDPOINT` is a base URL, and `/v1/traces` is added to it. If you set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, that value is used as the full URL.
 
 ## What is recorded
 
-Logs may include `request_id`, `trace_id`, `span_id`, `query_id`, `job_id`, `org_id`, provider, and model.
+Logs may include the request, trace, query, job, and org ids, plus the provider and model.
 
-They must not include questions, answers, document text, prompts, auth headers, cookies, API keys, provider bodies, or full URLs. Prometheus labels are a smaller set: method, route template, status, outcome, kind, provider, operation, result, model, direction, and job status. They never include `user_id`, `query_id`, `job_id`, `org_id`, or a raw path. Outcome includes `answered`, `abstained`, `cancelled`, and `error`.
+They leave out questions, answers, document text, prompts, cookies, API keys, and provider response bodies. Metric labels do not include user, query, job, or org ids.
 
-Ingestion jobs store a W3C `traceparent` so the worker continues the enqueue trace. An empty value starts a new trace.
+In Jaeger, HTTP steps are named `METHOD /route`. App fields start with `ragdesk.`, such as `ragdesk.query_id` and `ragdesk.model`. Model steps record the model and token counts. Prompts and answers are not attached. Database steps omit query arguments, and error text is replaced with the word `error`.
+
+A cancelled question is marked `cancelled`, not as an error.
 
 ## Debug logging
 
-`LOG_LEVEL=debug` raises verbosity only. There is no payload-capture mode, and debug logs still pass through the redactor.
+`LOG_LEVEL=debug` writes more lines. It does not record prompts or documents. Set it back to `info` when you are done.
 
-Turning on debug in a shared environment increases log volume and can surface hostnames, ids, and error kinds. It does not make questions, answers, document bodies, or secrets safe to collect. Turn it back to `info` when you are done. Do not ship debug logs to a system you would not trust with operational metadata.
+To investigate a wrong answer, use the eval set, the `queries` row, and the trace timings. Do not log the prompt.
 
-If a wrong answer needs investigation, use the eval set, the `queries` row (access-controlled), and the trace timings. Do not add a temporary log of the prompt.
-
-Operator procedures: [runbooks](runbooks/README.md).
+Procedures: [runbooks](runbooks/README.md).

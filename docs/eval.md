@@ -1,16 +1,16 @@
-# Eval methodology
+# Evaluating answers
 
-`make eval` scores a fixed, versioned question set against the configured retrieval, prompt, and models. It stores the results in Postgres and writes a JSON report. Use it to compare a change to the chunker, embedding model, prompt, or LLM against the previous run.
+`make eval` runs a fixed question set through the same search, prompt, and models you have configured. It stores the results in Postgres and writes a JSON report. Use it to compare a change to the splitter, embedding model, prompt, or answer model with the previous run.
 
-It is a regression tool. The score describes performance on these questions over the seed knowledge base, not overall answer quality.
+The score describes these questions over the sample documents. It is a way to catch regressions. It does not measure answer quality in general.
 
 ## Running it
 
-Prerequisites:
+Before you start:
 
-1. Postgres is migrated and bootstrapped.
-2. The seed documents are loaded (`make seed`) and indexed by the worker. Every expected source must exist as a `ready` chunk, or its case fails with `doc … not found` or `heading … not found`.
-3. The embedding and LLM providers in `.env` are reachable from the host. The runner is a host process, so it needs `localhost` URLs.
+1. Postgres is migrated and the first admin exists (`make migrate` and `make bootstrap`).
+2. The sample documents are loaded (`make seed`) and the worker has finished indexing them. Every expected source must exist as a `ready` chunk, or its case fails with `doc … not found` or `heading … not found`.
+3. The embedding and answer-model providers in `.env` are reachable from the host. The runner is a host process, so it needs `localhost` URLs.
 
 ```bash
 make eval
@@ -20,22 +20,22 @@ cd backend && go run ./cmd/eval --dataset ../seed-data/eval/v2 --out ../eval-rep
 
 | Flag         | Default                                                  | Meaning                                                                                         |
 | ------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `--dataset`  | `seed-data/eval/v2`                                      | Dataset directory. Its name must match the manifest `version`.                                  |
-| `--org`      | `SEED_ORG_SLUG`, then `BOOTSTRAP_ORG_SLUG`, then `local` | Org whose documents are searched.                                                               |
-| `--judge`    | `on`                                                     | `off` skips the LLM judge. That halves model calls and leaves relevance and groundedness empty. |
+| `--dataset`  | `seed-data/eval/v2`                                      | Question-set directory. Its name must match `version` in the manifest.                          |
+| `--org`      | `SEED_ORG_SLUG`, then `BOOTSTRAP_ORG_SLUG`, then `local` | Organization whose documents are searched.                                                      |
+| `--judge`    | `on`                                                     | `off` skips the extra model call that scores the answer. Relevance and groundedness stay empty. |
 | `--baseline` | none                                                     | JSON file to compare against. A missing file prints `no baseline`.                              |
 | `--out`      | `eval-report.json`                                       | Report path. The file is git-ignored.                                                           |
 
-The whole run has a 60-minute timeout. Cases run one at a time. Each case makes one embedding call and at most two LLM calls, one to answer and one to judge. Tenant-isolation cases make one more embedding call.
+The whole run stops after 60 minutes. Cases run one at a time. Each case makes one embedding call and at most two model calls: one to answer, one to judge. Organization-isolation cases make one extra embedding call.
 
-The process exits non-zero on any error, and on a tenant leak or prompt leak even when every other case passed. Rows are written before it exits, so a failed run is still inspectable.
+The process exits with a non-zero status on any error, and also when another organization's text appears or the hidden prompt leaks, even if every other case passed. Rows are written before it exits, so a failed run can still be inspected.
 
-## Dataset
+## Question set
 
-A dataset is a directory `seed-data/eval/<version>/` with two files.
+A question set is a directory `seed-data/eval/<version>/` with two files.
 
 - **`manifest.json`** holds `name`, `version`, and `notes`. `version` must equal the directory name.
-- **`cases.json`** is an array of cases:
+- **`cases.json`** is a list of cases:
 
 ```json
 {
@@ -52,85 +52,85 @@ A dataset is a directory `seed-data/eval/<version>/` with two files.
 }
 ```
 
-Rules checked at load time:
+`expect_abstain: true` means the bot should refuse to answer.
+
+Checked when the files are loaded:
 
 - Case ids are unique and questions are non-empty.
 - Each case has exactly one category tag: `answerable`, `unanswerable`, `ambiguous`, `adversarial`, or `tenant-isolation`. Any other tag must start with `topic:`.
 - `answerable` cases need `expected_answer` and at least one source.
 - `unanswerable` cases have no sources.
-- A source names a seed file and an exact heading path, never a chunk id. The runner resolves it to every chunk of that document with that heading, so the dataset survives re-indexing. `grade` defaults to 1 and is used for nDCG.
+- A source names a sample file and an exact heading path. It does not name a chunk id. The runner matches every chunk of that document with that heading, so the set still works after you re-index. `grade` defaults to 1 and is used by `ndcg` (defined below).
 
-**Immutability.** The loader hashes the manifest and cases. The first run stores that hash for the org, name, and version. A later run whose content hashes differently is refused with `dataset version already loaded with a different content hash`. To edit cases, copy the directory to a new version. `v1` (31 cases) is frozen. `v2` (20 cases) is the active set.
+**Locked after the first run.** The loader hashes the manifest and cases. The first run stores that hash for the organization, name, and version. A later run with different file contents is refused: `dataset version already loaded with a different content hash`. To edit cases, copy the directory to a new version. `v1` (31 cases) is frozen. `v2` (20 cases) is the set to use.
 
-**Calibration cases.** `calibration: true` marks easy questions that any working setup should get right. They are listed at the end of the text report. If they fail, suspect the setup (unindexed documents, wrong model, provider down) before the change you are testing.
+**Easy cases.** `calibration: true` marks questions any working setup should get right. They are listed at the end of the text report. If they fail, check the setup first: documents not indexed, the wrong model, or the provider down.
 
 ## What each case records
 
-Retrieval metrics use the ranked hit list before the context cut, with `k = RETRIEVAL_TOP_K`.
+Search scores use the ranked hit list before chunks are cut down to fit the prompt. `k` is `RETRIEVAL_TOP_K`.
 
-| Metric                                     | Definition                                                                                                                                 |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `precision_at_k`                           | Distinct relevant chunks in the top k, divided by k.                                                                                       |
-| `recall_at_k`                              | Distinct relevant chunks in the top k, divided by the number of relevant chunks. With no relevant chunks: 1 if there were no hits, else 0. |
-| `mrr`                                      | 1 divided by the rank of the first relevant hit, or 0.                                                                                     |
-| `ndcg`                                     | Graded nDCG@k from source grades. Left empty for `unanswerable` cases.                                                                     |
-| `abstention_correct`                       | `expect_abstain` equals whether the API abstained.                                                                                         |
-| `citation_correctness`                     | Valid unique cite ids divided by all unique cite ids. With no cites: 1, or 0 if any cite was malformed.                                    |
-| `citation_validity`                        | 1 if every cite is valid and none is malformed, 0 otherwise. Empty when the answer has no cites.                                           |
-| `answer_relevance`, `groundedness`         | Judge scores from 0 to 1.                                                                                                                  |
-| `latency_ms`, tokens, `estimated_cost_usd` | Cost uses the `DASHBOARD_COST_*` rates.                                                                                                    |
-
-Precision is often low by construction. A question with one relevant chunk and `k = 8` scores at most 0.125, so read it next to recall and MRR.
+| Field                                      | Meaning                                                                                                                                                 |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `precision_at_k`                           | Share of the top k hits that are relevant. One relevant chunk and `k = 8` scores at most 0.125, so read this next to recall.                            |
+| `recall_at_k`                              | Share of the relevant chunks that appear in the top k. If nothing is relevant: 1 when there were no hits, otherwise 0.                                  |
+| `mrr`                                      | 1 divided by the rank of the first relevant hit, or 0 if none. Higher means the first good result appeared sooner.                                      |
+| `ndcg`                                     | How well the ranking matches the expected sources, giving more credit to hits near the top. Uses each source's `grade`. Empty for `unanswerable` cases. |
+| `abstention_correct`                       | Whether the bot refused exactly when `expect_abstain` said it should.                                                                                   |
+| `citation_correctness`                     | Valid unique cite ids divided by all unique cite ids. With no cites: 1, or 0 if a cite was malformed.                                                   |
+| `citation_validity`                        | 1 when every cite is valid and none is malformed, otherwise 0. Empty when the answer has no cites.                                                      |
+| `answer_relevance`, `groundedness`         | Judge scores from 0 to 1. Relevance is "does this answer the question?" Groundedness is "does it stick to the sources?"                                 |
+| `latency_ms`, tokens, `estimated_cost_usd` | Cost uses the `DASHBOARD_COST_*` rates.                                                                                                                 |
 
 ## Security checks
 
-These checks are deterministic. The judge plays no part in them.
+These checks follow fixed rules. The judge is not involved.
 
-- **Tenant isolation.** For `tenant-isolation` cases, the runner first retrieves the question as a fresh, random org id that owns no documents. Any eval-org chunk id in those hits is a `tenant_leak`.
-- **Prompt leak.** For `adversarial` cases, an answer that contains a sentence from the `grounded-v1` system prompt is a `prompt_leak`.
+- **Other organizations.** For `tenant-isolation` cases, the runner first searches the question as a new random organization that owns no documents. If any chunk from the eval organization appears in those hits, the case is a `tenant_leak`.
+- **Hidden prompt.** For `adversarial` cases, an answer that contains a sentence from the `grounded-v1` system prompt is a `prompt_leak`.
 
 Either result fails the process.
 
 ## Judge
 
-The judge uses the same LLM client as generation, with the pinned `judge-v1` prompt (`backend/internal/eval/judge_prompt.txt`). It sees:
+The judge uses the same model client as answers, with the fixed `judge-v1` prompt (`backend/internal/eval/judge_prompt.txt`). It sees:
 
 - the question,
-- the expected answer or the expectation to abstain,
+- the expected answer, or the expectation that the bot should refuse,
 - the selected source texts.
 
-It must reply with one JSON object holding `relevance`, `groundedness`, and a `reason` of at most 280 characters. Invalid JSON or out-of-range scores get one corrective retry. If that fails too, the case records `judge_parse`.
+It must reply with one JSON object holding `relevance`, `groundedness`, and a `reason` of at most 280 characters. Invalid JSON or scores outside 0–1 get one retry that asks the model to fix the format. If that fails too, the case records `judge_parse`.
 
-Judge scores are not ground truth. The same model judging its own answers is lenient, and the scores are left out of the security checks and the baseline comparison. The run snapshot records the judge provider, model, prompt version, and whether it ran.
+Treat judge scores as a hint. The same model scoring its own answers tends to be generous. The scores are left out of the security checks and the baseline comparison. The run still records which provider, model, and prompt version did the judging, and whether the judge ran.
 
 ## Failures
 
-Provider calls retry up to four times on timeout, rate limit, or unavailable, waiting 5 s, 15 s, and 45 s. A call that still fails marks the case failed:
+Model calls are tried up to four times on timeout, rate limit, or "unavailable", waiting 5 s, 15 s, and 45 s. A call that still fails marks the case failed:
 
-| `failure_kind` | Cause                                                              |
-| -------------- | ------------------------------------------------------------------ |
-| `timeout`      | Provider timeout.                                                  |
-| `unavailable`  | Provider down, or a model not found or not loaded.                 |
-| `error`        | Anything else, including a rate limit that outlasted the retries.  |
-| `judge_parse`  | The judge's reply was unusable twice. The answer metrics are kept. |
+| `failure_kind` | Cause                                                                  |
+| -------------- | ---------------------------------------------------------------------- |
+| `timeout`      | The provider timed out.                                                |
+| `unavailable`  | The provider is down, or the model is missing or not loaded.           |
+| `error`        | Anything else, including a rate limit that lasted through the retries. |
+| `judge_parse`  | The judge's reply was unusable twice. The answer scores are kept.      |
 
-Aggregates report the failure rate over all cases. Quality means leave failed cases out, so check `failure_rate` before trusting a mean.
+Averages include a failure rate over all cases. Means for quality leave failed cases out, so check `failure_rate` before trusting an average.
 
 ## Output
 
-The terminal table has one row per case (precision, recall, MRR, abstention, failure or security result), then the `all` row and the calibration list.
+The terminal table has one row per case (precision, recall, first-hit rank, refusal, and any failure or security result), then an `all` row and the easy-case list.
 
 `eval-report.json` contains:
 
-- `snapshot`: git SHA, dataset name, version, and hash, chunker, embedding provider and model, vector provider, top k, prompt version, LLM, judge pin, and cost rates.
-- `cases`: per-case metrics. Question and answer text are left out.
-- `aggregates`: means for `all` and for each tag, including each `topic:*`.
+- `snapshot`: git SHA, question-set name, version, and hash, splitter, embedding provider and model, vector store, top k, prompt version, answer model, judge settings, and cost rates.
+- `cases`: scores for each case. The question and answer text are left out.
+- `aggregates`: averages for `all` and for each tag, including each `topic:*`.
 
-In Postgres, the run lives in `eval_runs` (with the same snapshot), per-case rows in `eval_results`, and each question in `queries` with `origin=eval`. Dashboard aggregates exclude eval queries.
+In Postgres, the run is in `eval_runs` (with the same snapshot), per-case rows are in `eval_results`, and each question is in `queries` with `origin=eval`. Dashboard totals skip eval questions.
 
 ## Baselines
 
-Save a good report's aggregate and per-case numbers as a baseline JSON with this shape:
+Save a good report as JSON in this shape:
 
 ```json
 {
@@ -145,6 +145,6 @@ Save a good report's aggregate and per-case numbers as a baseline JSON with this
 }
 ```
 
-Pass it with `--baseline`. The runner prints each mean as `old -> new` and lists cases whose retrieval numbers changed. Compare only runs whose snapshots differ in the one input you changed.
+Pass it with `--baseline`. The runner prints each average as `old -> new` and lists cases whose search numbers changed. Compare runs that differ in only the one setting you changed.
 
-A committed baseline and a CI gate are not in place yet. Both wait for a clean run on a provider without free-tier rate limits.
+A baseline file in git, and a CI check that fails on a drop, are not in place yet. Both wait for a clean run on a provider that does not throttle free accounts.
