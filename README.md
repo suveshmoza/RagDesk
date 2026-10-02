@@ -1,6 +1,15 @@
 # RagDesk
 
-A support bot you run yourself. It answers from your own documents, shows where each claim came from, and can score a fixed set of questions so you can see whether a change helped.
+RagDesk is a complete RAG application with grounded citations, an admin dashboard, and a built-in eval harness to measure answer quality.
+
+
+
+https://github.com/user-attachments/assets/d1d81085-6842-44af-b701-b1da739a7f2b
+
+
+
+> [!WARNING]
+> RagDesk is in alpha. Some features are not yet available.
 
 ## Architecture
 
