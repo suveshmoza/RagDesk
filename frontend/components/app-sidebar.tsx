@@ -1,31 +1,16 @@
 'use client';
 
-import { Astroid } from 'lucide-react';
+import { SparkleIcon } from 'lucide-react';
 
 import { NavMain, type NavMainItem } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarRail,
-} from '@/components/ui/sidebar';
+import { SidebarContent, SidebarFooter, SidebarHeader } from '@/components/ui/sidebar';
 
 export function AppSidebar({
-  team,
   items,
   user,
   onLogout,
-  ...props
-}: React.ComponentProps<typeof Sidebar> & {
-  team: {
-    name: string;
-    plan: string;
-  };
+}: {
   items: readonly NavMainItem[];
   user: {
     name: string;
@@ -34,40 +19,32 @@ export function AppSidebar({
   onLogout: () => void;
 }) {
   return (
-    <Sidebar
-      collapsible='icon'
-      {...props}
-    >
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size='lg'
-              tooltip={team.name}
-              render={<div />}
-            >
-              <div className='flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground'>
-                <Astroid className='size-4' />
-              </div>
-              <div className='grid flex-1 text-left text-sm leading-tight'>
-                <span className='truncate font-medium'>RagDesk</span>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+    <>
+      <SidebarHeader className='px-2.5 pt-1 pb-6.5'>
+        <div className='flex items-center gap-2.5 font-heading text-[19px] font-bold text-ink'>
+          <span
+            aria-hidden
+            className='grid size-8 place-items-center rounded-[10px] bg-grad-logo text-on-grad'
+          >
+            <SparkleIcon
+              strokeWidth={1.7}
+              className='size-4'
+            />
+          </span>
+          RagDesk
+        </div>
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className='px-1.5'>
         <NavMain items={items} />
       </SidebarContent>
-      <SidebarFooter>
-        {user ? (
+      {user ? (
+        <SidebarFooter className='px-1.5 pt-4'>
           <NavUser
             user={user}
             onLogout={onLogout}
           />
-        ) : null}
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
+        </SidebarFooter>
+      ) : null}
+    </>
   );
 }

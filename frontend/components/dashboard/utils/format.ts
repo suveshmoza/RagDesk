@@ -1,14 +1,12 @@
 import { ApiError } from '@/lib/api';
 
-export function formatPercent(
-  rate: number | null | undefined,
-  sufficient: boolean,
-  minSample: number,
-): string {
-  if (!sufficient || rate == null) {
-    return `n/a (< ${minSample} samples)`;
-  }
-  return `${(rate * 100).toFixed(0)}%`;
+export function pct(rate: number): string {
+  return `${Math.round(rate * 100)}%`;
+}
+
+/** Share of `part` in `total` as a whole percentage, or "0%" when there is nothing yet. */
+export function share(part: number, total: number): string {
+  return total > 0 ? pct(part / total) : '0%';
 }
 
 export function formatMs(value: number | null | undefined): string {
@@ -23,34 +21,47 @@ export function formatUsd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
+export function formatCount(value: number): string {
+  return value.toLocaleString();
+}
+
 export function formatWhen(iso: string, tz: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
     timeZone: tz,
   }).format(d);
 }
 
-export function formatDay(iso: string, tz: string): string {
+export function formatDay(iso: string | Date, tz: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return new Intl.DateTimeFormat(undefined, {
+    day: 'numeric',
+    month: 'short',
+    timeZone: tz,
+  }).format(d);
+}
+
+export function formatRange(from: string, to: string, tz: string): string {
+  const year = new Intl.DateTimeFormat(undefined, { year: 'numeric', timeZone: tz }).format(
+    new Date(to),
+  );
+  return `${formatDay(from, tz)} – ${formatDay(to, tz)} ${year}`;
+}
+
+export function formatTime(iso: string, tz: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
     timeZone: tz,
   }).format(d);
-}
-
-export function freshnessLabel(generatedAt: string): string {
-  const t = new Date(generatedAt).getTime();
-  if (Number.isNaN(t)) return 'Freshness unknown';
-  const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
-  if (sec < 5) return 'Just updated';
-  if (sec < 60) return `Updated ${sec}s ago`;
-  const min = Math.round(sec / 60);
-  return `Updated ${min}m ago`;
 }
 
 export function errorMessage(err: unknown): string {

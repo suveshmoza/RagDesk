@@ -1,27 +1,25 @@
 'use client';
 
-import { CalendarRangeIcon, CircleAlertIcon, GlobeIcon, RotateCw } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { RotateCwIcon } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 
-import { FeedbackSeries } from '@/components/dashboard/components/feedback-series';
-import { KnowledgeGaps } from '@/components/dashboard/components/knowledge-gaps';
-import { OpsLinks } from '@/components/dashboard/components/ops-links';
-import { OverviewMetrics } from '@/components/dashboard/components/overview-metrics';
-import { errorMessage, formatWhen, freshnessLabel } from '@/components/dashboard/utils/format';
+import { CompletionGauge } from '@/components/dashboard/components/completion-gauge';
+import { DrillDownDrawer } from '@/components/dashboard/components/drill-down-drawer';
+import { FeedbackChart } from '@/components/dashboard/components/feedback-chart';
+import { GAPS_HEADING_ID, KnowledgeGaps } from '@/components/dashboard/components/knowledge-gaps';
+import { type DrillTopic, KpiCards } from '@/components/dashboard/components/kpi-cards';
+import { OutcomeStrip } from '@/components/dashboard/components/outcome-strip';
+import { RangeMenu } from '@/components/dashboard/components/range-menu';
+import { RecommendationCard } from '@/components/dashboard/components/recommendation-card';
+import { errorMessage, formatRange, formatTime } from '@/components/dashboard/utils/format';
 import {
   browserTimeZone,
   buildRangeFilters,
   type RangePreset,
 } from '@/components/dashboard/utils/range';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { PageHeader } from '@/components/page-header';
+import { TopBarActions } from '@/components/top-bar';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -29,6 +27,7 @@ import {
   useDashboardKnowledgeGaps,
   useDashboardSummary,
 } from '@/lib/query/dashboard';
+import { cn } from '@/lib/utils';
 
 const GAP_PAGE_SIZE = 20;
 
@@ -37,9 +36,15 @@ export function DashboardView() {
   const isAdmin = user?.role === 'admin';
   const tz = useMemo(() => browserTimeZone(), []);
   const [preset, setPreset] = useState<RangePreset>('7d');
+  const [now, setNow] = useState(() => new Date());
   const [gapOffset, setGapOffset] = useState(0);
+  const [drill, setDrill] = useState<{ topic: DrillTopic | null; open: boolean }>({
+    topic: null,
+    open: false,
+  });
+  const openerRef = useRef<HTMLElement | null>(null);
 
-  const filters = useMemo(() => buildRangeFilters(preset, tz), [preset, tz]);
+  const filters = useMemo(() => buildRangeFilters(preset, tz, now), [preset, tz, now]);
   const gapFilters = useMemo(
     () => ({ ...filters, limit: GAP_PAGE_SIZE, offset: gapOffset }),
     [filters, gapOffset],
@@ -49,123 +54,152 @@ export function DashboardView() {
   const series = useDashboardFeedbackSeries(filters);
   const gaps = useDashboardKnowledgeGaps(gapFilters);
 
-  const loading = summary.isPending || series.isPending || gaps.isPending;
   const fetching = summary.isFetching || series.isFetching || gaps.isFetching;
+  const stale = summary.isPlaceholderData || series.isPlaceholderData;
   const err = summary.error ?? series.error ?? gaps.error;
 
-  function onPresetChange(value: string | null) {
-    if (value === '7d' || value === '30d' || value === '90d') {
-      setPreset(value);
-      setGapOffset(0);
-    }
+  function changePreset(next: RangePreset) {
+    setPreset(next);
+    setGapOffset(0);
+    setNow(new Date());
   }
 
-  async function refresh() {
-    await Promise.all([summary.refetch(), series.refetch(), gaps.refetch()]);
+  function openDrill(topic: DrillTopic, opener: HTMLElement) {
+    openerRef.current = opener;
+    setDrill({ topic, open: true });
+  }
+
+  function closeDrill() {
+    setDrill((d) => ({ ...d, open: false }));
+    const opener = openerRef.current;
+    requestAnimationFrame(() => opener?.focus());
+  }
+
+  function jumpToGaps() {
+    setDrill((d) => ({ ...d, open: false }));
+    const section = document.getElementById(GAPS_HEADING_ID)?.closest<HTMLElement>('[role=region]');
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() => {
+      section?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      section?.focus({ preventScroll: true });
+    });
   }
 
   return (
-    <section className='@container min-w-0 space-y-6'>
-      <div className='flex min-w-0 flex-col gap-1.5'>
-        <div className='flex min-w-0 flex-wrap items-center justify-between gap-3'>
-          <p className='inline-flex items-center gap-1.5 text-sm text-muted-foreground'>
-            <GlobeIcon
-              aria-hidden
-              className='size-3.5 shrink-0'
-            />
-            {tz}
-          </p>
-          <div className='flex items-center gap-1'>
-            <Select
-              value={preset}
-              onValueChange={onPresetChange}
-            >
-              <SelectTrigger
-                aria-label='Time range'
-                className='w-35'
-              >
-                <CalendarRangeIcon
-                  aria-hidden
-                  className='size-4 text-muted-foreground'
-                />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value='7d'>Last 7 days</SelectItem>
-                <SelectItem value='30d'>Last 30 days</SelectItem>
-                <SelectItem value='90d'>Last 90 days</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button
-              type='button'
-              variant='ghost'
-              size='icon'
-              aria-label='Refresh'
-              onClick={() => void refresh()}
-              disabled={loading}
-            >
-              <RotateCw className={fetching ? 'animate-spin' : undefined} />
-            </Button>
-          </div>
-        </div>
-        <p className='text-xs text-muted-foreground'>
-          {formatWhen(filters.from, tz)} – {formatWhen(filters.to, tz)}
-          {summary.data ? (
-            <span aria-live='polite'>{` · ${freshnessLabel(summary.data.generated_at)}`}</span>
-          ) : null}
-          {` · Live queries only · rates need ≥${summary.data?.min_sample ?? 10} ratings`}
-        </p>
-      </div>
+    <>
+      <TopBarActions>
+        <RangeMenu
+          value={preset}
+          onChange={changePreset}
+        />
+        <Button
+          type='button'
+          variant='surface'
+          size='round'
+          aria-label='Refresh data'
+          disabled={fetching}
+          onClick={() => setNow(new Date())}
+        >
+          <RotateCwIcon
+            aria-hidden
+            className={cn(fetching && 'animate-spin')}
+          />
+        </Button>
+      </TopBarActions>
+
+      <PageHeader
+        title='Dashboard'
+        description='How well RagDesk is answering questions from your knowledge base.'
+        meta={
+          <>
+            <div>{formatRange(filters.from, filters.to, tz)}</div>
+            <div>
+              {tz}
+              {summary.data ? ` · Updated ${formatTime(summary.data.generated_at, tz)}` : null}
+            </div>
+          </>
+        }
+      />
 
       {err ? (
-        <Alert variant='destructive'>
-          <CircleAlertIcon />
-          <AlertTitle>Could not load dashboard</AlertTitle>
-          <AlertDescription>{errorMessage(err)}</AlertDescription>
-        </Alert>
+        <p
+          role='alert'
+          className='mb-3 rounded-card bg-bad-bg px-5 py-4 text-bad'
+        >
+          <b className='font-semibold'>Couldn’t load the dashboard.</b> {errorMessage(err)}
+        </p>
       ) : null}
 
-      {loading && !summary.data ? (
-        <div className='min-w-0 overflow-hidden rounded-xl bg-foreground/10 ring-1 ring-foreground/10'>
-          <div className='grid grid-cols-1 gap-px bg-foreground/10 @md:grid-cols-2 @4xl:grid-cols-4'>
-            {Array.from({ length: 4 }, (_, i) => (
-              <div
-                key={i}
-                className='space-y-3 bg-background p-5'
-              >
-                <Skeleton className='h-3 w-24' />
-                <Skeleton className='h-8 w-16' />
-                <Skeleton className='h-3 w-32' />
-              </div>
-            ))}
-          </div>
+      {summary.data ? (
+        <div
+          aria-busy={stale}
+          className={cn(
+            'grid grid-cols-12 gap-3 transition-opacity duration-150',
+            stale && 'pointer-events-none opacity-50',
+          )}
+        >
+          <KpiCards
+            data={summary.data}
+            onOpen={openDrill}
+          />
+          {series.data ? (
+            <FeedbackChart
+              series={series.data}
+              preset={preset}
+              to={filters.to}
+              tz={tz}
+              className='col-span-7 max-wide:col-span-12'
+            />
+          ) : (
+            <Skeleton className='col-span-7 h-90 rounded-card max-wide:col-span-12' />
+          )}
+          <CompletionGauge
+            volume={summary.data.query_volume}
+            className='col-span-5 max-wide:col-span-12'
+          />
+          <OutcomeStrip
+            volume={summary.data.query_volume}
+            className='col-span-8 max-wide:col-span-12'
+          />
+          <RecommendationCard
+            volume={summary.data.query_volume}
+            onBreakdown={(el) => openDrill('queries', el)}
+            className='col-span-4 max-wide:col-span-12'
+          />
+          <KnowledgeGaps
+            data={gaps.data}
+            isPending={gaps.isPending}
+            isFetching={gaps.isFetching}
+            isAdmin={isAdmin}
+            tz={tz}
+            offset={gapOffset}
+            pageSize={GAP_PAGE_SIZE}
+            onOffsetChange={setGapOffset}
+          />
         </div>
-      ) : summary.data ? (
-        <div aria-busy={summary.isPlaceholderData}>
-          <OverviewMetrics data={summary.data} />
+      ) : summary.isPending ? (
+        <div
+          aria-busy
+          className='grid grid-cols-12 gap-3'
+        >
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton
+              key={i}
+              className='col-span-3 h-44 rounded-card max-wide:col-span-6 max-narrow:col-span-12'
+            />
+          ))}
+          <Skeleton className='col-span-7 h-90 rounded-card max-wide:col-span-12' />
+          <Skeleton className='col-span-5 h-90 rounded-card max-wide:col-span-12' />
         </div>
       ) : null}
 
-      <FeedbackSeries
-        series={series.data}
-        tz={tz}
-        isPending={series.isPending}
-        isPlaceholderData={series.isPlaceholderData}
+      <DrillDownDrawer
+        open={drill.open}
+        topic={drill.topic}
+        summary={summary.data}
+        onClose={closeDrill}
+        onAction={jumpToGaps}
       />
-
-      <KnowledgeGaps
-        data={gaps.data}
-        isPending={gaps.isPending}
-        isPlaceholderData={gaps.isPlaceholderData}
-        isFetching={gaps.isFetching}
-        isAdmin={isAdmin}
-        tz={tz}
-        offset={gapOffset}
-        pageSize={GAP_PAGE_SIZE}
-        onOffsetChange={setGapOffset}
-      />
-
-      <OpsLinks isAdmin={isAdmin} />
-    </section>
+    </>
   );
 }

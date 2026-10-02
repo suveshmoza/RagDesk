@@ -15,6 +15,12 @@ const badgeVariants = cva(
         outline: 'border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground',
         ghost: 'hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50',
         link: 'text-primary underline-offset-4 hover:underline',
+        ok: 'h-5.5 gap-1.25 px-2.25 bg-ok-bg font-semibold text-ok',
+        warn: 'h-5.5 gap-1.25 px-2.25 bg-warn-bg font-semibold text-warn',
+        bad: 'h-5.5 gap-1.25 px-2.25 bg-bad-bg font-semibold text-bad',
+        info: 'h-5.5 gap-1.25 px-2.25 bg-pri-soft font-semibold text-pri',
+        idle: 'h-5.5 gap-1.25 px-2.25 bg-hover font-semibold text-mute',
+        hero: 'h-5.5 gap-1.25 px-2.25 bg-on-grad-fill font-semibold text-on-grad',
       },
     },
     defaultVariants: {

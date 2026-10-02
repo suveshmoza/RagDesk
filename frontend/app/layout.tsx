@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
-import { Geist, Newsreader } from 'next/font/google';
+import { Bricolage_Grotesque, Figtree } from 'next/font/google';
 
 import { AppShell } from '@/components/AppShell';
+import { ThemeProvider } from '@/components/theme-provider';
+import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { QueryProvider } from '@/lib/query/provider';
 import { cn } from '@/lib/utils';
@@ -9,13 +11,17 @@ import { cn } from '@/lib/utils';
 // oxlint-disable-next-line no-unassigned-import
 import './globals.css';
 
-const display = Newsreader({
-  variable: '--font-display',
+const figtree = Figtree({
+  variable: '--font-figtree',
   subsets: ['latin'],
-  style: ['normal', 'italic'],
+  weight: ['400', '500', '600'],
 });
 
-const geist = Geist({ subsets: ['latin'], variable: '--font-sans' });
+const bricolage = Bricolage_Grotesque({
+  variable: '--font-bricolage',
+  subsets: ['latin'],
+  axes: ['opsz'],
+});
 
 export const metadata: Metadata = {
   title: 'RagDesk',
@@ -27,14 +33,19 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html
       lang='en'
-      className={cn('h-full', display.variable, 'font-sans', geist.variable)}
+      className={cn('h-full', figtree.variable, bricolage.variable)}
+      suppressHydrationWarning
     >
-      <body className='min-h-full antialiased'>
-        <TooltipProvider>
-          <QueryProvider>
-            <AppShell>{children}</AppShell>
-          </QueryProvider>
-        </TooltipProvider>
+      <body className='min-h-full'>
+        <ThemeProvider>
+          <TooltipProvider>
+            <QueryProvider>
+              <Toaster>
+                <AppShell>{children}</AppShell>
+              </Toaster>
+            </QueryProvider>
+          </TooltipProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

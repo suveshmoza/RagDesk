@@ -15,27 +15,33 @@ test.describe('RagDesk smoke', () => {
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: /Ask with grounded citations/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Ask your documents' })).toBeVisible({
       timeout: 30_000,
     });
   });
 
   test('ask streams an answer and accepts feedback', async ({ page }) => {
-    await page.getByLabel('Question').fill('What is the refund policy?');
-    await page.getByRole('button', { name: 'Ask' }).click();
-    await expect(page.getByText(/Status:/)).toContainText(/completed|abstained|failed/, {
-      timeout: 120_000,
-    });
-    const thumbs = page.getByRole('button', { name: 'Thumbs up' });
+    await page.getByLabel('Your question').fill('What is the refund policy?');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const settled = page
+      .getByRole('button', { name: 'Good answer' })
+      .or(
+        page.getByText(
+          /Couldn’t get an answer|No answer found in your documents|No answer came back/,
+        ),
+      );
+    await expect(settled.first()).toBeVisible({ timeout: 120_000 });
+
+    const thumbs = page.getByRole('button', { name: 'Good answer' });
     if (await thumbs.isVisible()) {
       await thumbs.click();
-      await expect(page.getByText(/Thanks/i)).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Thanks' })).toBeVisible();
     }
   });
 
   test('admin can open documents page', async ({ page }) => {
     await page.getByRole('link', { name: 'Documents' }).click();
     await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible();
-    await expect(page.getByLabel('File (.md or .txt)')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Drop a \.md or \.txt file/ })).toBeVisible();
   });
 });
