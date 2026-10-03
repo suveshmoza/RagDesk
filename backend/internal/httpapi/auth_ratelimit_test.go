@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 )
 
 func TestLoginLimiterWindow(t *testing.T) {
@@ -35,7 +35,7 @@ func TestLoginLimiterWindow(t *testing.T) {
 }
 
 func TestLoginRateLimitReturns429(t *testing.T) {
-	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
+	cfg := config.Config{HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second}
 	limiter := newLoginLimiter(2, time.Minute)
 	h := handleLogin(cfg, nil, limiter)
 

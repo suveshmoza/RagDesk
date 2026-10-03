@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/bootstrap"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 

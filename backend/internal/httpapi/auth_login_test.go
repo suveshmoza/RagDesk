@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 )
 
 func TestLoginMalformedBody(t *testing.T) {
-	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
+	cfg := config.Config{HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
 	cases := []struct {
@@ -55,7 +55,7 @@ func TestLoginMalformedBody(t *testing.T) {
 }
 
 func TestLoginDoesNotTreatMalformedAsUnauthorized(t *testing.T) {
-	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
+	cfg := config.Config{HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader([]byte(`not json`)))

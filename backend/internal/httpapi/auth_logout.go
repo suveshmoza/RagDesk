@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 

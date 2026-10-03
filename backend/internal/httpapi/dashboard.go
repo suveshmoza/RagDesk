@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/dashboard"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
@@ -48,21 +48,21 @@ func handleDashboardSummary(cfg config.Config, db *postgres.Store) http.Handler 
 			return
 		}
 
-		minSample := int64(cfg.DashboardMinSample)
+		minSample := int64(cfg.Dashboard.MinSample)
 		thumbsRate, thumbsOK := dashboard.RateWithMinSample(fb.ThumbsUp, fb.RatedCount, minSample)
 		// Abstention rate uses completed live queries as denominator.
 		abstainRate, abstainOK := dashboard.RateWithMinSample(summary.AbstainedCount, summary.QueryCompleted, minSample)
 		est := dashboard.EstimateCostUSD(
 			summary.PromptTokens,
 			summary.CompletionTokens,
-			cfg.DashboardCostPromptUSDPer1M,
-			cfg.DashboardCostCompletionUSDPer1M,
+			cfg.Dashboard.CostPromptUSDPer1M,
+			cfg.Dashboard.CostCompletionUSDPer1M,
 		)
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"range":        rangeJSON(rng),
 			"generated_at": time.Now().UTC().Format(time.RFC3339Nano),
-			"min_sample":   cfg.DashboardMinSample,
+			"min_sample":   cfg.Dashboard.MinSample,
 			"privacy": map[string]any{
 				"excludes_eval_origin": true,
 				"note":                 "Live product analytics only. Offline eval metrics are separate.",
@@ -94,8 +94,8 @@ func handleDashboardSummary(cfg config.Config, db *postgres.Store) http.Handler 
 				"prompt_tokens":         summary.PromptTokens,
 				"completion_tokens":     summary.CompletionTokens,
 				"estimated_usd":         est,
-				"prompt_usd_per_1m":     cfg.DashboardCostPromptUSDPer1M,
-				"completion_usd_per_1m": cfg.DashboardCostCompletionUSDPer1M,
+				"prompt_usd_per_1m":     cfg.Dashboard.CostPromptUSDPer1M,
+				"completion_usd_per_1m": cfg.Dashboard.CostCompletionUSDPer1M,
 				"note":                  "Estimate from configured USD/1M rates; local providers typically use 0.",
 			},
 		})
@@ -125,7 +125,7 @@ func handleDashboardFeedbackSeries(cfg config.Config, db *postgres.Store) http.H
 			return
 		}
 
-		minSample := int64(cfg.DashboardMinSample)
+		minSample := int64(cfg.Dashboard.MinSample)
 		points := make([]map[string]any, 0, len(rows))
 		for _, row := range rows {
 			rate, ok := dashboard.RateWithMinSample(row.ThumbsUp, row.RatedCount, minSample)
@@ -142,7 +142,7 @@ func handleDashboardFeedbackSeries(cfg config.Config, db *postgres.Store) http.H
 		writeJSON(w, http.StatusOK, map[string]any{
 			"range":      rangeJSON(rng),
 			"bucket":     "day",
-			"min_sample": cfg.DashboardMinSample,
+			"min_sample": cfg.Dashboard.MinSample,
 			"points":     points,
 		})
 	})
@@ -189,7 +189,7 @@ func handleDashboardKnowledgeGaps(cfg config.Config, db *postgres.Store) http.Ha
 			OrgID:            ac.OrgID,
 			FromTs:           rng.From,
 			ToTs:             rng.To,
-			LowAnswerability: cfg.DashboardLowAnswerability,
+			LowAnswerability: cfg.Dashboard.LowAnswerability,
 			RowOffset:        int32(offset),
 			RowLimit:         int32(limit + 1),
 		})
@@ -237,7 +237,7 @@ func handleDashboardKnowledgeGaps(cfg config.Config, db *postgres.Store) http.Ha
 
 func parseDashboardRange(r *http.Request, cfg config.Config) (dashboard.Range, error) {
 	q := r.URL.Query()
-	return dashboard.ParseRange(q.Get("from"), q.Get("to"), q.Get("tz"), time.Now(), cfg.DashboardMaxRangeDays)
+	return dashboard.ParseRange(q.Get("from"), q.Get("to"), q.Get("tz"), time.Now(), cfg.Dashboard.MaxRangeDays)
 }
 
 func rangeJSON(rng dashboard.Range) map[string]any {

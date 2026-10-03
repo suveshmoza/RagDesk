@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/eval"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/wiring"
@@ -65,7 +65,7 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 	defer cancel()
 
-	pool, err := postgres.OpenPool(ctx, cfg.DatabaseURL)
+	pool, err := postgres.OpenPool(ctx, cfg.Database.URL)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
@@ -116,24 +116,24 @@ func run() error {
 	runner := eval.Runner{
 		DB: db, Retrieval: ret, Assemble: asm, LLM: llmClient,
 		OrgID: org.ID, UserID: user.ID, OtherOrgID: uuid.New(),
-		TopK: cfg.RetrievalTopK, JudgeOn: judgeOn,
-		PromptRate: cfg.DashboardCostPromptUSDPer1M, CompletionRate: cfg.DashboardCostCompletionUSDPer1M,
+		TopK: cfg.Retrieval.TopK, JudgeOn: judgeOn,
+		PromptRate: cfg.Dashboard.CostPromptUSDPer1M, CompletionRate: cfg.Dashboard.CostCompletionUSDPer1M,
 		Snapshot: eval.Snapshot{
 			GitSHA:                 gitSHA(),
 			DatasetName:            ds.Manifest.Name,
 			DatasetVersion:         ds.Manifest.Version,
 			DatasetHash:            ds.Hash,
-			ChunkerVersion:         cfg.ChunkerVersion,
-			EmbeddingProvider:      cfg.EmbeddingProvider,
-			EmbeddingModel:         cfg.EmbeddingModel,
-			VectorProvider:         cfg.VectorProvider,
-			TopK:                   cfg.RetrievalTopK,
-			PromptVersion:          cfg.PromptVersion,
+			ChunkerVersion:         cfg.Ingest.ChunkerVersion,
+			EmbeddingProvider:      cfg.Provider.Embedding.Name,
+			EmbeddingModel:         cfg.Provider.Embedding.Model,
+			VectorProvider:         cfg.Provider.Vector.Name,
+			TopK:                   cfg.Retrieval.TopK,
+			PromptVersion:          cfg.Generation.PromptVersion,
 			LLMProvider:            info.Provider,
 			LLMModel:               info.Model,
 			Judge:                  eval.PinJudge(llm.ModelInfo{Provider: info.Provider, Model: info.Model}, judgeOn),
-			CostPromptUSDPer1M:     cfg.DashboardCostPromptUSDPer1M,
-			CostCompletionUSDPer1M: cfg.DashboardCostCompletionUSDPer1M,
+			CostPromptUSDPer1M:     cfg.Dashboard.CostPromptUSDPer1M,
+			CostCompletionUSDPer1M: cfg.Dashboard.CostCompletionUSDPer1M,
 		},
 	}
 	rep, runErr := runner.Run(ctx, ds, cat)

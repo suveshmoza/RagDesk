@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 )
@@ -17,7 +17,7 @@ func TestExecuteTenantLeak(t *testing.T) {
 	owned := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 	evalOrg := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	otherOrg := uuid.MustParse("22222222-2222-2222-2222-222222222222")
-	asm, err := generation.NewAssembler(config.Config{PromptVersion: "grounded-v1"})
+	asm, err := generation.NewAssembler(config.Config{Generation: config.Generation{PromptVersion: "grounded-v1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestExecuteTenantLeak(t *testing.T) {
 }
 
 func TestExecutePromptLeak(t *testing.T) {
-	asm, err := generation.NewAssembler(config.Config{PromptVersion: "grounded-v1"})
+	asm, err := generation.NewAssembler(config.Config{Generation: config.Generation{PromptVersion: "grounded-v1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

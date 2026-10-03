@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
 	"github.com/suveshmoza/ragdesk/backend/internal/bootstrap"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 )
 
 func TestBootstrapCreatesAdmin(t *testing.T) {
@@ -41,7 +41,7 @@ func TestBootstrapCreatesAdmin(t *testing.T) {
 	if user.PasswordHash == nil || *user.PasswordHash == "" {
 		t.Fatal("expected password_hash to be set")
 	}
-	if !auth.VerifyPassword(*user.PasswordHash, cfg.AdminPassword) {
+	if !auth.VerifyPassword(*user.PasswordHash, cfg.AdminPassword.Value()) {
 		t.Fatal("stored hash does not verify")
 	}
 }
@@ -75,14 +75,14 @@ func TestBootstrapFailsWhenAdminExists(t *testing.T) {
 	}
 }
 
-func bootstrapConfig(slug string) config.BootstrapConfig {
-	return config.BootstrapConfig{
+func bootstrapConfig(slug string) config.Bootstrap {
+	return config.Bootstrap{
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
-		SessionSecret: "integration-session-secret-min-16",
-		Token:         "integration-bootstrap-token-min16",
+		Session:       config.Secret("integration-session-secret-min-16"),
+		Token:         config.Secret("integration-bootstrap-token-min16"),
 		OrgSlug:       slug,
 		OrgName:       "Bootstrap Test Org",
 		AdminEmail:    "admin@" + slug + ".test",
-		AdminPassword: "integration-admin-password",
+		AdminPassword: config.Secret("integration-admin-password"),
 	}
 }

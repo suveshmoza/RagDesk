@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 )
 
 func TestDashboardRequiresAuth(t *testing.T) {
 	cfg := config.Config{
-		HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second,
-		DashboardMinSample: 10, DashboardMaxRangeDays: 90, DashboardLowAnswerability: 0.35,
+		HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second,
+		Dashboard: config.Dashboard{MinSample: 10, MaxRangeDays: 90, LowAnswerability: 0.35},
 	}
 	mux := NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 	for _, path := range []string{

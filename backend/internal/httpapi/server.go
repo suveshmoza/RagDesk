@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
@@ -62,9 +62,9 @@ func handleReady(cfg config.Config, checkDB DBChecker) http.HandlerFunc {
 		}
 		ready := true
 
-		needDB := cfg.ReadyRequireDB || cfg.VectorProvider == config.VectorPGVector || strings.TrimSpace(cfg.DatabaseURL) != ""
+		needDB := cfg.Provider.Vector.Name == config.VectorPGVector || strings.TrimSpace(cfg.Database.URL) != ""
 		if needDB {
-			if strings.TrimSpace(cfg.DatabaseURL) == "" {
+			if strings.TrimSpace(cfg.Database.URL) == "" {
 				checks["database"] = "missing_config"
 				ready = false
 			} else if checkDB == nil {

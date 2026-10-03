@@ -15,9 +15,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/dashboard"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
@@ -76,9 +76,11 @@ func TestDashboardSummaryExcludesEvalAndNullsSmallSamples(t *testing.T) {
 	}
 
 	cfg := config.Config{
-		HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second,
-		DashboardMinSample: 10, DashboardMaxRangeDays: 90, DashboardLowAnswerability: 0.35,
-		DashboardCostPromptUSDPer1M: 1, DashboardCostCompletionUSDPer1M: 2,
+		HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second,
+		Dashboard: config.Dashboard{
+			MinSample: 10, MaxRangeDays: 90, LowAnswerability: 0.35,
+			CostPromptUSDPer1M: 1, CostCompletionUSDPer1M: 2,
+		},
 	}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, s, nil)
 	session, _ := loginSessionCSRF(t, mux, slug, email, password)
@@ -171,8 +173,8 @@ func TestDashboardKnowledgeGapsHidesQuestionForMember(t *testing.T) {
 	}
 
 	cfg := config.Config{
-		HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second,
-		DashboardMinSample: 10, DashboardMaxRangeDays: 90, DashboardLowAnswerability: 0.35,
+		HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second,
+		Dashboard: config.Dashboard{MinSample: 10, MaxRangeDays: 90, LowAnswerability: 0.35},
 	}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, s, nil)
 	session, _ := loginSessionCSRF(t, mux, slug, memberEmail, password)

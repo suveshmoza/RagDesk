@@ -14,8 +14,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
@@ -42,7 +42,7 @@ func TestFeedbackUpsert(t *testing.T) {
 	}
 
 	cfg := config.Config{
-		HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second,
+		HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second,
 	}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, s, nil)
 	session, csrf := loginSessionCSRF(t, mux, slug, email, password)

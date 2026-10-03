@@ -16,8 +16,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
@@ -121,11 +121,10 @@ func TestCreateDocumentOversized(t *testing.T) {
 	seedOrgAdminWithPassword(t, s, slug, email, password)
 
 	cfg := config.Config{
-		HTTPAddr:        ":8080",
-		AppEnv:          "test",
-		LogLevel:        "info",
-		ShutdownTimeout: 0,
-		MaxUploadBytes:  64,
+		AppEnv:   "test",
+		LogLevel: "info",
+		Shutdown: 0,
+		HTTP:     config.HTTP{Addr: ":8080", MaxUploadBytes: 64},
 	}
 	mux := newAuthMuxWithConfig(s, cfg)
 	session, csrf := loginSessionCSRF(t, mux, slug, email, password)
@@ -259,8 +258,8 @@ func mustOrgID(t *testing.T, s *postgres.Store, slug string) uuid.UUID {
 }
 
 func newAuthMuxWithConfig(s *postgres.Store, cfg config.Config) http.Handler {
-	if cfg.HTTPAddr == "" {
-		cfg.HTTPAddr = ":8080"
+	if cfg.HTTP.Addr == "" {
+		cfg.HTTP.Addr = ":8080"
 	}
 	if cfg.AppEnv == "" {
 		cfg.AppEnv = "test"
@@ -268,8 +267,8 @@ func newAuthMuxWithConfig(s *postgres.Store, cfg config.Config) http.Handler {
 	if cfg.LogLevel == "" {
 		cfg.LogLevel = "info"
 	}
-	if cfg.ShutdownTimeout == 0 {
-		cfg.ShutdownTimeout = time.Second
+	if cfg.Shutdown == 0 {
+		cfg.Shutdown = time.Second
 	}
 	return httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, s, nil)
 }

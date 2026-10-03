@@ -9,10 +9,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
@@ -35,15 +35,15 @@ func main() {
 	}
 
 	log := observability.NewLogger(cfg.LogLevel)
-	workerID := cfg.WorkerID
+	workerID := cfg.Ingest.WorkerID
 	if workerID == "" {
 		workerID = "ingest-worker"
 	}
 	log.Info("starting ingest worker", "worker_id", workerID, "config", cfg.Redacted())
 
 	traceShutdown, err := observability.Setup(context.Background(), observability.TraceOptions{
-		ServiceName: cfg.OTELServiceName,
-		Endpoint:    cfg.OTELEndpoint,
+		ServiceName: cfg.Observability.ServiceName,
+		Endpoint:    cfg.Observability.Endpoint,
 		AppEnv:      cfg.AppEnv,
 		Logger:      log,
 	})
@@ -53,7 +53,7 @@ func main() {
 	}
 
 	openCtx, openCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	pool, err := postgres.OpenPool(openCtx, cfg.DatabaseURL)
+	pool, err := postgres.OpenPool(openCtx, cfg.Database.URL)
 	openCancel()
 	if err != nil {
 		log.Error("database pool", "err", err)
@@ -81,12 +81,12 @@ func main() {
 		Embed:  emb,
 		Vector: vec,
 		Chunk: ingestion.ChunkConfig{
-			Version:       cfg.ChunkerVersion,
-			TargetTokens:  cfg.ChunkTargetTokens,
-			MaxTokens:     cfg.ChunkMaxTokens,
-			OverlapTokens: cfg.ChunkOverlapTokens,
+			Version:       cfg.Ingest.ChunkerVersion,
+			TargetTokens:  cfg.Ingest.ChunkTargetTokens,
+			MaxTokens:     cfg.Ingest.ChunkMaxTokens,
+			OverlapTokens: cfg.Ingest.ChunkOverlapTokens,
 		},
-		EmbedConcurrency: cfg.IngestEmbedConcurrency,
+		EmbedConcurrency: cfg.Ingest.EmbedConcurrency,
 		Lease:            claimLease,
 		Log:              log,
 	})
@@ -98,16 +98,16 @@ func main() {
 	reconciler := ingestion.NewReconciler(ingestion.ReconcileConfig{
 		DB:                 db,
 		Jobs:               svc,
-		StuckDeletingAfter: cfg.ReconcileStuckDeletingAfter,
+		StuckDeletingAfter: cfg.Ingest.ReconcileStuckDeletingAfter,
 		Log:                log,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	metricsSrv := observability.NewMetricsServer(cfg.MetricsAddr)
+	metricsSrv := observability.NewMetricsServer(cfg.Observability.MetricsAddr)
 	go func() {
-		log.Info("metrics listen", "addr", cfg.MetricsAddr)
+		log.Info("metrics listen", "addr", cfg.Observability.MetricsAddr)
 		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("metrics server", "err", err)
 		}
@@ -123,8 +123,8 @@ func main() {
 	}()
 
 	log.Info("worker loop running")
-	runLoop(ctx, log, svc, pipe, reconciler, workerID, cfg.ReconcileEvery)
-	shutCtx, shutCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	runLoop(ctx, log, svc, pipe, reconciler, workerID, cfg.Ingest.ReconcileEvery)
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), cfg.Shutdown)
 	defer shutCancel()
 	if err := metricsSrv.Shutdown(shutCtx); err != nil {
 		log.Error("metrics shutdown failed", "err", err)

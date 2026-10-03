@@ -16,11 +16,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	embedfake "github.com/suveshmoza/ragdesk/backend/internal/embedding/fake"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
 	llmfake "github.com/suveshmoza/ragdesk/backend/internal/llm/fake"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
@@ -347,19 +347,23 @@ func newQueryMuxWithAnswer(t *testing.T, s *postgres.Store, seedQuestion string,
 	}
 
 	cfg := config.Config{
-		HTTPAddr:                    ":8080",
-		AppEnv:                      "test",
-		LogLevel:                    "info",
-		ShutdownTimeout:             time.Second,
-		MaxQuestionChars:            4000,
-		EmbeddingDimension:          dim,
-		PromptVersion:               "grounded-v1",
-		AnswerabilityMinCoverage:    0,
-		AnswerabilityMinTopScore:    0,
-		GenerationMaxTokens:         128,
-		RetrievalTopK:               8,
-		RetrievalMaxContextChunks:   6,
-		RetrievalContextTokenBudget: 3000,
+		AppEnv:   "test",
+		LogLevel: "info",
+		Shutdown: time.Second,
+		HTTP:     config.HTTP{Addr: ":8080"},
+		Provider: config.Provider{Vector: config.Vector{Dimension: dim}},
+		Retrieval: config.Retrieval{
+			MaxQuestionChars:   4000,
+			TopK:               8,
+			MaxContextChunks:   6,
+			ContextTokenBudget: 3000,
+		},
+		Generation: config.Generation{
+			PromptVersion:            "grounded-v1",
+			AnswerabilityMinCoverage: 0,
+			AnswerabilityMinTopScore: 0,
+			MaxTokens:                128,
+		},
 	}
 	ret, err := retrieval.NewService(retrieval.ServiceDeps{
 		Docs:    s,

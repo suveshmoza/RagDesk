@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
@@ -27,11 +27,11 @@ type Result struct {
 }
 
 // Run creates the first organization and admin user when none exist.
-func Run(ctx context.Context, s *postgres.Store, cfg config.BootstrapConfig) (Result, error) {
+func Run(ctx context.Context, s *postgres.Store, cfg config.Bootstrap) (Result, error) {
 	if err := cfg.Validate(); err != nil {
 		return Result{}, err
 	}
-	if err := compareToken(cfg.Token, cfg.Token); err != nil {
+	if err := compareToken(cfg.Token.Value(), cfg.Token.Value()); err != nil {
 		return Result{}, err
 	}
 
@@ -43,7 +43,7 @@ func Run(ctx context.Context, s *postgres.Store, cfg config.BootstrapConfig) (Re
 		return Result{}, ErrAlreadyBootstrapped
 	}
 
-	hash, err := auth.HashPassword(cfg.AdminPassword)
+	hash, err := auth.HashPassword(cfg.AdminPassword.Value())
 	if err != nil {
 		return Result{}, fmt.Errorf("hash password: %w", err)
 	}

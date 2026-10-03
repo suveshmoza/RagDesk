@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 )
 
 func TestCreateQueryUnauthorizedWithoutSession(t *testing.T) {
-	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second, MaxQuestionChars: 4000}
+	cfg := config.Config{HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second, Retrieval: config.Retrieval{MaxQuestionChars: 4000}}
 	mux := NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/queries", nil)

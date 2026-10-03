@@ -12,11 +12,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/dashboard"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
@@ -82,14 +82,14 @@ func handleCreateQuery(cfg config.Config, log *slog.Logger, db *postgres.Store, 
 			writeMalformed(w)
 			return
 		}
-		question, err := retrieval.ValidateQuestion(body.Question, cfg.MaxQuestionChars)
+		question, err := retrieval.ValidateQuestion(body.Question, cfg.Retrieval.MaxQuestionChars)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "malformed request"})
 			return
 		}
 
 		info := pipeline.LLM.ModelInfo()
-		promptVersion := strings.TrimSpace(cfg.PromptVersion)
+		promptVersion := strings.TrimSpace(cfg.Generation.PromptVersion)
 		if promptVersion == "" {
 			promptVersion = generation.DefaultPromptVersion
 		}
@@ -207,8 +207,8 @@ func runQueryStream(
 			span.SetStatus(codes.Error, "error")
 		}
 		if a.promptTokens > 0 || a.completionTokens > 0 {
-			cost := float64(a.promptTokens)*cfg.DashboardCostPromptUSDPer1M/1_000_000 +
-				float64(a.completionTokens)*cfg.DashboardCostCompletionUSDPer1M/1_000_000
+			cost := float64(a.promptTokens)*cfg.Dashboard.CostPromptUSDPer1M/1_000_000 +
+				float64(a.completionTokens)*cfg.Dashboard.CostCompletionUSDPer1M/1_000_000
 			observability.DefaultMetrics.ObserveCost(info.Provider, info.Model, cost)
 		}
 		bg, cancel := observability.Detach(ctx, 5*time.Second)
@@ -323,7 +323,7 @@ func runQueryStream(
 		return
 	}
 
-	genReq, ok := pipeline.Assemble.ToGenerateRequest(decision, cfg.GenerationMaxTokens)
+	genReq, ok := pipeline.Assemble.ToGenerateRequest(decision, cfg.Generation.MaxTokens)
 	if !ok {
 		emitError(errCodeInternal, "unexpected abstain after decide")
 		finish(finishArgs{status: statusFailed, errorCode: errCodeInternal, answerabilityScore: &score})

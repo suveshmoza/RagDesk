@@ -11,7 +11,9 @@ type Database struct {
 }
 
 func loadDatabase() Database {
-	return Database{URL: os.Getenv("DATABASE_URL")}
+	return Database{
+		URL: os.Getenv("DATABASE_URL"),
+	}
 }
 
 func (d Database) Validate() error {

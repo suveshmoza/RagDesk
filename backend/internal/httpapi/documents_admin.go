@@ -12,9 +12,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
@@ -42,7 +42,7 @@ func handleCreateDocument(cfg config.Config, db *postgres.Store, limiter *loginL
 			return
 		}
 
-		if err := r.ParseMultipartForm(cfg.MaxUploadBytes + (1 << 20)); err != nil {
+		if err := r.ParseMultipartForm(cfg.HTTP.MaxUploadBytes + (1 << 20)); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "malformed request"})
 			return
 		}
@@ -53,7 +53,7 @@ func handleCreateDocument(cfg config.Config, db *postgres.Store, limiter *loginL
 		}
 		defer file.Close()
 
-		if hdr.Size > 0 && hdr.Size > cfg.MaxUploadBytes {
+		if hdr.Size > 0 && hdr.Size > cfg.HTTP.MaxUploadBytes {
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "payload too large"})
 			return
 		}
@@ -62,13 +62,13 @@ func handleCreateDocument(cfg config.Config, db *postgres.Store, limiter *loginL
 			return
 		}
 
-		limited := io.LimitReader(file, cfg.MaxUploadBytes+1)
+		limited := io.LimitReader(file, cfg.HTTP.MaxUploadBytes+1)
 		raw, err := io.ReadAll(limited)
 		if err != nil {
 			writeInternal(w)
 			return
 		}
-		if int64(len(raw)) > cfg.MaxUploadBytes {
+		if int64(len(raw)) > cfg.HTTP.MaxUploadBytes {
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "payload too large"})
 			return
 		}

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding/fake"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
@@ -62,7 +62,7 @@ func TestServiceRetrieveHappyPath(t *testing.T) {
 
 	svc, err := retrieval.NewService(retrieval.ServiceDeps{
 		Docs: docs, Embed: emb, Vector: vec,
-		Config: config.Config{EmbeddingDimension: 8},
+		Config: config.Config{Provider: config.Provider{Vector: config.Vector{Dimension: 8}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestServiceRetrieveEmpty(t *testing.T) {
 		Docs:   &svcDocStore{chunks: map[uuid.UUID]postgres.Chunk{}, docs: map[uuid.UUID]postgres.Document{}},
 		Embed:  emb,
 		Vector: vec,
-		Config: config.Config{EmbeddingDimension: 4},
+		Config: config.Config{Provider: config.Provider{Vector: config.Vector{Dimension: 4}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,10 @@ func TestServiceRetrieveInvalidQuestion(t *testing.T) {
 	vec, _ := memory.New(4)
 	svc, err := retrieval.NewService(retrieval.ServiceDeps{
 		Docs: &svcDocStore{}, Embed: emb, Vector: vec,
-		Config: config.Config{EmbeddingDimension: 4, MaxQuestionChars: 10},
+		Config: config.Config{
+			Provider:  config.Provider{Vector: config.Vector{Dimension: 4}},
+			Retrieval: config.Retrieval{MaxQuestionChars: 10},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +173,7 @@ func TestServiceRetrieveObservabilityNoLeak(t *testing.T) {
 		},
 		Embed:  emb,
 		Vector: vec,
-		Config: config.Config{EmbeddingDimension: 4},
+		Config: config.Config{Provider: config.Provider{Vector: config.Vector{Dimension: 4}}},
 		Log:    log,
 	})
 	if err != nil {
@@ -207,7 +210,7 @@ func TestServiceRetrieveEmptyEmitsEmptyTotal(t *testing.T) {
 	svc, _ := retrieval.NewService(retrieval.ServiceDeps{
 		Docs:  &svcDocStore{chunks: map[uuid.UUID]postgres.Chunk{}, docs: map[uuid.UUID]postgres.Document{}},
 		Embed: emb, Vector: vec,
-		Config: config.Config{EmbeddingDimension: 4},
+		Config: config.Config{Provider: config.Provider{Vector: config.Vector{Dimension: 4}}},
 		Log:    log,
 	})
 	_, err := svc.Retrieve(context.Background(), retrieval.Request{OrgID: uuid.New(), Question: "q"})
@@ -225,7 +228,7 @@ func TestServiceRetrievePersistRequiresQueryStore(t *testing.T) {
 	svc, _ := retrieval.NewService(retrieval.ServiceDeps{
 		Docs:  &svcDocStore{chunks: map[uuid.UUID]postgres.Chunk{}, docs: map[uuid.UUID]postgres.Document{}},
 		Embed: emb, Vector: vec,
-		Config: config.Config{EmbeddingDimension: 4},
+		Config: config.Config{Provider: config.Provider{Vector: config.Vector{Dimension: 4}}},
 	})
 	qid := uuid.New()
 	_, err := svc.Retrieve(context.Background(), retrieval.Request{
@@ -265,7 +268,10 @@ func TestServiceRetrieveWithPersist(t *testing.T) {
 
 	svc, err := retrieval.NewService(retrieval.ServiceDeps{
 		Docs: store, Queries: store, Embed: emb, Vector: vec,
-		Config: config.Config{EmbeddingDimension: 4, RetrievalEmbedTimeout: time.Second},
+		Config: config.Config{
+			Provider:  config.Provider{Vector: config.Vector{Dimension: 4}},
+			Retrieval: config.Retrieval{EmbedTimeout: time.Second},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

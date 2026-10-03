@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/wiring"
@@ -31,8 +31,8 @@ func main() {
 	log.Info("starting api", "config", cfg.Redacted())
 
 	traceShutdown, err := observability.Setup(context.Background(), observability.TraceOptions{
-		ServiceName: cfg.OTELServiceName,
-		Endpoint:    cfg.OTELEndpoint,
+		ServiceName: cfg.Observability.ServiceName,
+		Endpoint:    cfg.Observability.Endpoint,
 		AppEnv:      cfg.AppEnv,
 		Logger:      log,
 	})
@@ -41,11 +41,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	requireVector := cfg.VectorProvider == config.VectorPGVector
+	requireVector := cfg.Provider.Vector.Name == config.VectorPGVector
 	var pool *pgxpool.Pool
-	if strings.TrimSpace(cfg.DatabaseURL) != "" {
+	if strings.TrimSpace(cfg.Database.URL) != "" {
 		openCtx, openCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		pool, err = postgres.OpenPool(openCtx, cfg.DatabaseURL)
+		pool, err = postgres.OpenPool(openCtx, cfg.Database.URL)
 		openCancel()
 		if err != nil {
 			log.Error("database pool", "err", err)
@@ -58,7 +58,7 @@ func main() {
 		if pool != nil {
 			return postgres.PingPool(ctx, pool, requireVector)
 		}
-		return postgres.Ping(ctx, cfg.DatabaseURL, requireVector)
+		return postgres.Ping(ctx, cfg.Database.URL, requireVector)
 	}
 
 	var db *postgres.Store
@@ -106,19 +106,19 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
+		Addr:              cfg.HTTP.Addr,
 		Handler:           httpapi.NewMux(cfg, log, checkDB, db, pipeline),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	metricsSrv := observability.NewMetricsServer(cfg.MetricsAddr)
+	metricsSrv := observability.NewMetricsServer(cfg.Observability.MetricsAddr)
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Info("http listen", "addr", cfg.HTTPAddr)
+		log.Info("http listen", "addr", cfg.HTTP.Addr)
 		errCh <- srv.ListenAndServe()
 	}()
 	go func() {
-		log.Info("metrics listen", "addr", cfg.MetricsAddr)
+		log.Info("metrics listen", "addr", cfg.Observability.MetricsAddr)
 		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("metrics server", "err", err)
 		}
@@ -137,7 +137,7 @@ func main() {
 		}
 	}
 
-	shutCtx, shutCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), cfg.Shutdown)
 	defer shutCancel()
 	if err := srv.Shutdown(shutCtx); err != nil {
 		log.Error("graceful shutdown failed", "err", err)

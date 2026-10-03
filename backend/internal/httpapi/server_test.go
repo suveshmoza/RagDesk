@@ -12,13 +12,13 @@ import (
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 )
 
 func TestHealthLive(t *testing.T) {
-	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
+	cfg := config.Config{HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/health/live", nil)
@@ -35,12 +35,10 @@ func TestHealthLive(t *testing.T) {
 
 func TestHealthReadySkippedDB(t *testing.T) {
 	cfg := config.Config{
-		ReadyRequireDB:  false,
-		VectorProvider:  "qdrant",
-		QdrantURL:       "http://localhost:6333",
-		AppEnv:          "test",
-		LogLevel:        "info",
-		ShutdownTimeout: time.Second,
+		Provider: config.Provider{Vector: config.Vector{Name: "qdrant", QdrantURL: "http://localhost:6333"}},
+		AppEnv:   "test",
+		LogLevel: "info",
+		Shutdown: time.Second,
 	}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
@@ -62,12 +60,11 @@ func TestHealthReadySkippedDB(t *testing.T) {
 
 func TestHealthReadyDBFailure(t *testing.T) {
 	cfg := config.Config{
-		ReadyRequireDB:  true,
-		DatabaseURL:     "postgres://x",
-		VectorProvider:  config.VectorPGVector,
-		AppEnv:          "test",
-		LogLevel:        "info",
-		ShutdownTimeout: time.Second,
+		Database: config.Database{URL: "postgres://x"},
+		Provider: config.Provider{Vector: config.Vector{Name: config.VectorPGVector}},
+		AppEnv:   "test",
+		LogLevel: "info",
+		Shutdown: time.Second,
 	}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), func(ctx context.Context) error {
 		return errors.New("down")
@@ -94,7 +91,7 @@ func TestRequestMetricUsesMatchedRoute(t *testing.T) {
 	matchedBefore := counterValue(t, matched)
 	missedBefore := counterValue(t, missed)
 
-	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
+	cfg := config.Config{HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 
 	live := httptest.NewRequest(http.MethodGet, "/health/live", nil)

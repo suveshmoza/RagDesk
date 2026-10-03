@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/seed"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
@@ -41,7 +41,7 @@ func run() error {
 
 	openCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	pool, err := postgres.OpenPool(openCtx, cfg.DatabaseURL)
+	pool, err := postgres.OpenPool(openCtx, cfg.Database.URL)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}

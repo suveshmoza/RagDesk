@@ -12,12 +12,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 )
 
 func TestFeedbackUnauthorized(t *testing.T) {
-	cfg := config.Config{HTTPAddr: ":8080", AppEnv: "test", LogLevel: "info", ShutdownTimeout: time.Second}
+	cfg := config.Config{HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second}
 	mux := httpapi.NewMux(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
 	body, _ := json.Marshal(map[string]any{"rating": 1})
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/queries/"+uuid.NewString()+"/feedback", bytes.NewReader(body))

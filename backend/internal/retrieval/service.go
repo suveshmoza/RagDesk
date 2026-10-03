@@ -7,10 +7,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/compat"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
 )
@@ -91,26 +91,26 @@ func NewService(deps ServiceDeps) (*Service, error) {
 }
 
 func applyRetrievalDefaults(cfg config.Config) config.Config {
-	if cfg.MaxQuestionChars <= 0 {
-		cfg.MaxQuestionChars = 4000
+	if cfg.Retrieval.MaxQuestionChars <= 0 {
+		cfg.Retrieval.MaxQuestionChars = 4000
 	}
-	if cfg.RetrievalEmbedTimeout <= 0 {
-		cfg.RetrievalEmbedTimeout = 30 * time.Second
+	if cfg.Retrieval.EmbedTimeout <= 0 {
+		cfg.Retrieval.EmbedTimeout = 30 * time.Second
 	}
-	if cfg.RetrievalTopK <= 0 {
-		cfg.RetrievalTopK = 8
+	if cfg.Retrieval.TopK <= 0 {
+		cfg.Retrieval.TopK = 8
 	}
-	if cfg.RetrievalMaxContextChunks <= 0 {
-		cfg.RetrievalMaxContextChunks = 6
+	if cfg.Retrieval.MaxContextChunks <= 0 {
+		cfg.Retrieval.MaxContextChunks = 6
 	}
-	if cfg.RetrievalContextTokenBudget <= 0 {
-		cfg.RetrievalContextTokenBudget = 3000
+	if cfg.Retrieval.ContextTokenBudget <= 0 {
+		cfg.Retrieval.ContextTokenBudget = 3000
 	}
-	if cfg.RetrievalHybridVectorWeight < 0 || cfg.RetrievalHybridVectorWeight > 1 {
-		cfg.RetrievalHybridVectorWeight = 0.7
-	} else if cfg.RetrievalHybridVectorWeight == 0 && !cfg.RetrievalHybridRerank {
+	if cfg.Retrieval.HybridVectorWeight < 0 || cfg.Retrieval.HybridVectorWeight > 1 {
+		cfg.Retrieval.HybridVectorWeight = 0.7
+	} else if cfg.Retrieval.HybridVectorWeight == 0 && !cfg.Retrieval.HybridRerank {
 		// Zero-value Config: weight unused until hybrid on; still set Load() default.
-		cfg.RetrievalHybridVectorWeight = 0.7
+		cfg.Retrieval.HybridVectorWeight = 0.7
 	}
 	return cfg
 }
@@ -127,22 +127,22 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 
 	topK := req.TopK
 	if topK <= 0 {
-		topK = s.cfg.RetrievalTopK
+		topK = s.cfg.Retrieval.TopK
 	}
 	maxChunks := req.MaxContextChunks
 	if maxChunks <= 0 {
-		maxChunks = s.cfg.RetrievalMaxContextChunks
+		maxChunks = s.cfg.Retrieval.MaxContextChunks
 	}
 	tokenBudget := req.ContextTokenBudget
 	if tokenBudget <= 0 {
-		tokenBudget = s.cfg.RetrievalContextTokenBudget
+		tokenBudget = s.cfg.Retrieval.ContextTokenBudget
 	}
-	hybrid := s.cfg.RetrievalHybridRerank
+	hybrid := s.cfg.Retrieval.HybridRerank
 	if req.HybridRerank != nil {
 		hybrid = *req.HybridRerank
 	}
 
-	clean, err := ValidateQuestion(req.Question, s.cfg.MaxQuestionChars)
+	clean, err := ValidateQuestion(req.Question, s.cfg.Retrieval.MaxQuestionChars)
 	if err != nil {
 		return out, err
 	}
@@ -167,7 +167,7 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 
 	start := time.Now()
 	stageCtx, stageSpan := observability.Start(ctx, "retrieval.embed")
-	embedded, err := EmbedQuestion(stageCtx, s.emb, clean, expectedDim, s.cfg.RetrievalEmbedTimeout)
+	embedded, err := EmbedQuestion(stageCtx, s.emb, clean, expectedDim, s.cfg.Retrieval.EmbedTimeout)
 	observability.End(stageSpan, err)
 	s.observeStage(ctx, StageEmbed, time.Since(start), attrs)
 	if err != nil {
@@ -201,10 +201,10 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 	}
 
 	start = time.Now()
-	hits = ApplyRerank(hits, clean, hybrid, s.cfg.RetrievalHybridVectorWeight)
+	hits = ApplyRerank(hits, clean, hybrid, s.cfg.Retrieval.HybridVectorWeight)
 	s.observeStage(ctx, StageRerank, time.Since(start), attrs)
 
-	hits = SelectContext(hits, maxChunks, tokenBudget, s.cfg.RetrievalMinVectorScore)
+	hits = SelectContext(hits, maxChunks, tokenBudget, s.cfg.Retrieval.MinVectorScore)
 	selected := SelectedHits(hits)
 
 	if req.QueryID != nil {

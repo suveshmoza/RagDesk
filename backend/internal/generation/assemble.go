@@ -16,8 +16,8 @@ import (
 	"text/template"
 
 	"github.com/google/uuid"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 )
 
@@ -78,9 +78,9 @@ type userVars struct {
 	Question     string
 }
 
-// NewAssembler loads embedded templates for cfg.PromptVersion.
+// NewAssembler loads embedded templates for cfg.Generation.PromptVersion.
 func NewAssembler(cfg config.Config) (*Assembler, error) {
-	version := strings.TrimSpace(cfg.PromptVersion)
+	version := strings.TrimSpace(cfg.Generation.PromptVersion)
 	if version == "" {
 		version = DefaultPromptVersion
 	}
@@ -100,15 +100,15 @@ func NewAssembler(cfg config.Config) (*Assembler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse user template: %w", err)
 	}
-	minCov := cfg.AnswerabilityMinCoverage
+	minCov := cfg.Generation.AnswerabilityMinCoverage
 	if minCov < 0 {
 		minCov = 0.15
 	}
-	minTop := cfg.AnswerabilityMinTopScore
+	minTop := cfg.Generation.AnswerabilityMinTopScore
 	if minTop < 0 {
 		minTop = 0.25
 	}
-	maxTok := cfg.GenerationMaxTokens
+	maxTok := cfg.Generation.MaxTokens
 	if maxTok <= 0 {
 		maxTok = 1024
 	}

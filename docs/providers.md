@@ -154,13 +154,11 @@ Error messages do not include the provider's response body.
 
 ## Readiness
 
-`/health/ready` checks Postgres and the pgvector extension. A wrong model name or an unreachable provider shows up on the first upload or question, not at startup.
-
-`READY_REQUIRE_PROVIDERS` and `compat.CheckCompatibility` exist in the code, but the API and worker do not call them at startup yet.
+`/health/ready` checks Postgres when a database URL is set, including the default pgvector profile. A wrong model name or an unreachable provider shows up on the first upload or question, not at startup.
 
 ## Adding a provider
 
 1. Implement the interface in a new package, such as `internal/llm/<name>`. Map HTTP statuses and connection errors to the kinds in the table above.
-2. Add the config value and its checks in `internal/config`.
+2. Add the config value and its checks in `internal/platform/config`.
 3. Add a `case` in `internal/wiring/clients.go` and wrap the client so calls are traced.
 4. Test against an `httptest` server. Unit tests should not need a live model.

@@ -5,18 +5,20 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/suveshmoza/ragdesk/backend/internal/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 )
 
 func testAssembler(t *testing.T) *generation.Assembler {
 	t.Helper()
 	a, err := generation.NewAssembler(config.Config{
-		PromptVersion:            generation.DefaultPromptVersion,
-		AnswerabilityMinCoverage: 0.15,
-		AnswerabilityMinTopScore: 0.25,
-		GenerationMaxTokens:      1024,
+		Generation: config.Generation{
+			PromptVersion:            generation.DefaultPromptVersion,
+			AnswerabilityMinCoverage: 0.15,
+			AnswerabilityMinTopScore: 0.25,
+			MaxTokens:                1024,
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -240,10 +242,12 @@ func TestDecideEmptyHeading(t *testing.T) {
 
 func TestNewAssemblerUnknownVersion(t *testing.T) {
 	_, err := generation.NewAssembler(config.Config{
-		PromptVersion:            "no-such-v",
-		AnswerabilityMinCoverage: 0.15,
-		AnswerabilityMinTopScore: 0.25,
-		GenerationMaxTokens:      1024,
+		Generation: config.Generation{
+			PromptVersion:            "no-such-v",
+			AnswerabilityMinCoverage: 0.15,
+			AnswerabilityMinTopScore: 0.25,
+			MaxTokens:                1024,
+		},
 	})
 	if err == nil {
 		t.Fatal("expected error")
