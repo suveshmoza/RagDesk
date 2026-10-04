@@ -10,11 +10,6 @@ type ctxKey string
 
 const authContextKey ctxKey = "auth_context"
 
-const (
-	RoleAdmin  = "admin"
-	RoleMember = "member"
-)
-
 type Context struct {
 	UserID    uuid.UUID
 	OrgID     uuid.UUID

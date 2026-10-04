@@ -1,5 +1,3 @@
-// Package auth provides password hashing and verification for local accounts.
-//
 // Passwords use Argon2id with fixed parameters: time=1, memory=64 MiB,
 // threads=4, key length=32 bytes, salt length=16 bytes. Encoded hashes use
 // the PHC string format: $argon2id$v=19$m=65536,t=1,p=4$<salt>$<hash>.
