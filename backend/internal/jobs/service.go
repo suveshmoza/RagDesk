@@ -2,170 +2,119 @@ package jobs
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/suveshmoza/ragdesk/backend/internal/observability"
-	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
+)
+
+const (
+	retryBase = time.Second
+	retryCap  = time.Minute
 )
 
 type Service struct {
-	db *postgres.Store
+	repo Repository
 }
 
-func NewService(db *postgres.Store) *Service {
-	return &Service{db: db}
+func NewService(repo Repository) *Service {
+	return &Service{repo: repo}
 }
 
-func (s *Service) Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation string) (*Job, error) {
-	ctx, span := observability.Start(ctx, "queue.enqueue", observability.AttrOperation.String(operation))
-	var traceparent *string
-	if tp := observability.InjectTraceparent(ctx); tp != "" {
-		traceparent = &tp
+func (s *Service) Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation string, traceparent *string) (Job, error) {
+	if !ValidOperation(operation) {
+		return Job{}, ErrInvalidOperation
 	}
-	row, err := s.db.EnqueueIngestionJob(ctx, orgID, documentID, operation, traceparent)
-	observability.End(span, err)
-	if err != nil {
-		return nil, err
-	}
-	job := jobFromRow(row)
-	return &job, nil
+	return s.repo.Enqueue(ctx, orgID, documentID, operation, traceparent)
 }
 
-func (s *Service) Claim(ctx context.Context, workerID string, lease time.Duration) (*Job, error) {
-	row, err := s.db.ClaimIngestionJob(ctx, workerID, time.Now().Add(lease))
-	if err != nil {
-		return nil, err
+func (s *Service) Claim(ctx context.Context, workerID string, lease time.Duration) (Job, error) {
+	if lease <= 0 {
+		lease = time.Minute
 	}
-	job := jobFromRow(row)
-	return &job, nil
+	return s.repo.Claim(ctx, workerID, time.Now().Add(lease))
 }
 
 func (s *Service) Renew(ctx context.Context, jobID uuid.UUID, workerID string, lease time.Duration) error {
-	return s.db.RenewIngestionJobLease(ctx, jobID, workerID, time.Now().Add(lease))
+	if lease <= 0 {
+		lease = time.Minute
+	}
+	return s.repo.RenewLease(ctx, jobID, workerID, time.Now().Add(lease))
 }
 
 func (s *Service) Complete(ctx context.Context, jobID uuid.UUID, workerID string) error {
-	ctx, span := observability.Start(ctx, "queue.complete")
-	err := s.db.CompleteIngestionJob(ctx, jobID, workerID)
-	observability.End(span, err)
-	return err
+	return s.repo.Complete(ctx, jobID, workerID)
 }
 
-func (s *Service) Fail(ctx context.Context, job *Job, workerID string, err error) error {
-	ctx, span := observability.Start(ctx, "queue.fail", observability.AttrOperation.String(boundedJobOp(job)))
+// Fail retries the job, or dead-letters it once AttemptCount has reached MaxAttempts.
+// Claim already increments AttemptCount, so the count on job is the attempt that just failed.
+func (s *Service) Fail(ctx context.Context, job *Job, workerID string, cause error) error {
 	if job == nil {
-		observability.End(span, errNilJob)
-		return errNilJob
+		return ErrNilJob
 	}
-	lastError := sanitizeError(err)
-	var failErr error
+	lastError := sanitizeError(cause)
 	if job.AttemptCount >= job.MaxAttempts {
-		failErr = s.db.DeadLetterIngestionJob(ctx, job.ID, workerID, lastError)
-	} else {
-		delay := backoffWithJitter(job.AttemptCount, time.Second, time.Minute)
-		failErr = s.db.FailIngestionJobRetry(ctx, job.ID, workerID, time.Now().Add(delay), lastError)
-		if failErr == nil {
-			observability.DefaultMetrics.ObserveIngestionRetry(job.Operation)
-		}
+		return s.repo.DeadLetter(ctx, job.ID, workerID, lastError)
 	}
-	observability.End(span, failErr)
-	return failErr
+	delay := backoffWithJitter(job.AttemptCount, retryBase, retryCap)
+	return s.repo.FailRetry(ctx, job.ID, workerID, time.Now().Add(delay), lastError)
 }
 
-// FailPermanent dead-letters the job immediately (auth/invalid/missing document).
-func (s *Service) FailPermanent(ctx context.Context, job *Job, workerID string, err error) error {
-	ctx, span := observability.Start(ctx, "queue.fail_permanent", observability.AttrOperation.String(boundedJobOp(job)))
+// FailPermanent dead-letters the job without another attempt.
+func (s *Service) FailPermanent(ctx context.Context, job *Job, workerID string, cause error) error {
 	if job == nil {
-		observability.End(span, errNilJob)
-		return errNilJob
+		return ErrNilJob
 	}
-	failErr := s.db.DeadLetterIngestionJob(ctx, job.ID, workerID, sanitizeError(err))
-	observability.End(span, failErr)
-	return failErr
+	return s.repo.DeadLetter(ctx, job.ID, workerID, sanitizeError(cause))
 }
 
 func (s *Service) RecoverStale(ctx context.Context) (int64, error) {
-	return s.db.RecoverStaleIngestionJobs(ctx)
+	return s.repo.RecoverStale(ctx)
 }
 
-func (s *Service) LatestForDocument(ctx context.Context, orgID, documentID uuid.UUID) (*Job, error) {
-	row, err := s.db.GetLatestIngestionJobByDocument(ctx, orgID, documentID)
-	if err != nil {
-		return nil, err
-	}
-	job := jobFromRow(row)
-	return &job, nil
+func (s *Service) Latest(ctx context.Context, orgID, documentID uuid.UUID) (Job, error) {
+	return s.repo.LatestByDocument(ctx, orgID, documentID)
 }
 
 func (s *Service) CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation string) (int64, error) {
-	return s.db.CountActiveIngestionJobs(ctx, orgID, documentID, operation)
+	if !ValidOperation(operation) {
+		return 0, ErrInvalidOperation
+	}
+	return s.repo.CountActive(ctx, orgID, documentID, operation)
 }
 
-func jobFromRow(row postgres.IngestionJob) Job {
-	traceparent := ""
-	if row.Traceparent != nil {
-		traceparent = *row.Traceparent
+func backoffWithJitter(attempt int, base, capDelay time.Duration) time.Duration {
+	if attempt < 1 {
+		attempt = 1
 	}
-	return Job{
-		ID:             row.ID,
-		OrgID:          row.OrgID,
-		DocumentID:     row.DocumentID,
-		Operation:      row.Operation,
-		Status:         Status(row.Status),
-		LockedBy:       row.LockedBy,
-		LeaseExpiresAt: timestamptzPtr(row.LeaseExpiresAt),
-		AvailableAt:    row.AvailableAt,
-		AttemptCount:   int(row.AttemptCount),
-		MaxAttempts:    int(row.MaxAttempts),
-		LastError:      row.LastError,
-		Traceparent:    traceparent,
-		CreatedAt:      row.CreatedAt,
-		UpdatedAt:      row.UpdatedAt,
-	}
-}
-
-func (s *Service) PublishQueueGauges(ctx context.Context) error {
-	rows, err := s.db.IngestionQueueDepth(ctx)
-	if err != nil {
-		return err
-	}
-	depths := map[string]float64{
-		"queued": 0, "retrying": 0, "running": 0, "succeeded": 0, "dead": 0,
-	}
-	for _, row := range rows {
-		if _, ok := depths[row.Status]; ok {
-			depths[row.Status] = float64(row.Depth)
+	delay := base
+	for i := 1; i < attempt; i++ {
+		if delay > capDelay/2 {
+			delay = capDelay
+			break
 		}
+		delay *= 2
 	}
-	for status, n := range depths {
-		observability.DefaultMetrics.SetQueueDepth(status, n)
+	if delay > capDelay {
+		delay = capDelay
 	}
-	age, err := s.db.OldestQueuedJobAgeSeconds(ctx)
-	if err != nil {
-		return err
+	j := delay / 5
+	if j <= 0 {
+		return delay
 	}
-	observability.DefaultMetrics.SetQueueOldestAge(age)
-	return nil
+	n := randUint64() % (uint64(j)*2 + 1)
+	out := delay - j + time.Duration(n)
+	if out < 0 {
+		return 0
+	}
+	return out
 }
 
-func boundedJobOp(job *Job) string {
-	if job == nil {
-		return "other"
+func randUint64() uint64 {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return uint64(time.Now().UnixNano())
 	}
-	switch job.Operation {
-	case "index", "delete":
-		return job.Operation
-	default:
-		return "other"
-	}
-}
-
-func timestamptzPtr(ts pgtype.Timestamptz) *time.Time {
-	if !ts.Valid {
-		return nil
-	}
-	t := ts.Time
-	return &t
+	return binary.LittleEndian.Uint64(b[:])
 }
