@@ -3,7 +3,6 @@ package seed
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,10 +10,9 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/auth"
+	"github.com/suveshmoza/ragdesk/backend/internal/document"
 	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
-	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
-	"github.com/suveshmoza/ragdesk/backend/internal/store"
-	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
 // Result summarizes one seed run (no document bodies).
@@ -33,13 +31,18 @@ type Options struct {
 	OrgSlug string
 }
 
+// OrgLookup resolves an organization by slug.
+type OrgLookup interface {
+	GetOrganizationBySlug(ctx context.Context, slug string) (auth.Organization, error)
+}
+
 // Run imports Markdown under DataDir/docs (or DataDir if it contains .md files).
 // Existing (org_id, content_hash) rows are skipped. New rows use source_type=seed
 // and enqueue an index job. Eval fixtures are not imported into the DB.
-func Run(ctx context.Context, db *postgres.Store, opts Options) (Result, error) {
+func Run(ctx context.Context, orgs OrgLookup, docs *document.Service, opts Options) (Result, error) {
 	var out Result
-	if db == nil {
-		return out, fmt.Errorf("store is required")
+	if orgs == nil || docs == nil {
+		return out, fmt.Errorf("org lookup and document service are required")
 	}
 	dir, err := resolveDocsDir(opts.DataDir)
 	if err != nil {
@@ -51,9 +54,9 @@ func Run(ctx context.Context, db *postgres.Store, opts Options) (Result, error) 
 	}
 	out.OrgSlug = slug
 
-	org, err := db.GetOrganizationBySlug(ctx, slug)
+	org, err := orgs.GetOrganizationBySlug(ctx, slug)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, auth.ErrOrganizationNotFound) {
 			return out, fmt.Errorf("organization %q not found (bootstrap first or set SEED_ORG_SLUG)", slug)
 		}
 		return out, err
@@ -80,10 +83,10 @@ func Run(ctx context.Context, db *postgres.Store, opts Options) (Result, error) 
 		}
 		hash := ingestion.ContentHash(canonical)
 
-		if _, err := db.GetDocumentByContentHash(ctx, org.ID, hash); err == nil {
+		if _, err := docs.GetDocumentByContentHash(ctx, org.ID, hash); err == nil {
 			out.Skipped++
 			continue
-		} else if !errors.Is(err, store.ErrNotFound) {
+		} else if !errors.Is(err, document.ErrDocumentNotFound) {
 			return out, err
 		}
 
@@ -95,27 +98,10 @@ func Run(ctx context.Context, db *postgres.Store, opts Options) (Result, error) 
 		title := titleFromContent(canonical, rel)
 		uri := "seed://" + rel
 
-		err = db.InTx(ctx, func(tx *postgres.Store) error {
-			created, err := tx.CreateDocument(ctx, postgres.CreateDocumentParams{
-				OrgID:       org.ID,
-				SourceType:  "seed",
-				SourceUri:   &uri,
-				Title:       title,
-				RawContent:  canonical,
-				ContentHash: hash,
-				Status:      "pending",
-				Version:     1,
-				Metadata:    json.RawMessage(`{"seed":true}`),
-			})
-			if err != nil {
-				return err
-			}
-			_, err = jobs.NewService(tx).Enqueue(ctx, org.ID, created.ID, "index")
-			return err
-		})
+		_, err = docs.ImportSeed(ctx, org.ID, title, canonical, uri)
 		if err != nil {
-			// Race: another seed process inserted the same hash.
-			if errors.Is(err, store.ErrConflict) {
+			var dup *document.DuplicateError
+			if errors.As(err, &dup) {
 				out.Skipped++
 				continue
 			}

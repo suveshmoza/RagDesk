@@ -8,7 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/suveshmoza/ragdesk/backend/internal/document"
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/database/authrepo"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/database/documentrepo"
 	"github.com/suveshmoza/ragdesk/backend/internal/seed"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
@@ -50,7 +53,12 @@ func run() error {
 	runCtx, runCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer runCancel()
 
-	res, err := seed.Run(runCtx, postgres.NewStore(pool), seed.Options{
+	store := postgres.NewStore(pool)
+	queries := store.Queries()
+	docs := document.NewService(documentrepo.NewDocumentRepository(queries), document.JobsFrom(store.Jobs()))
+	orgs := authrepo.NewRepository(queries)
+
+	res, err := seed.Run(runCtx, orgs, docs, seed.Options{
 		DataDir: dataDir,
 		OrgSlug: slug,
 	})

@@ -7,7 +7,11 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/document"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/database/authrepo"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/database/documentrepo"
 	"github.com/suveshmoza/ragdesk/backend/internal/seed"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
 func TestSeedIdempotent(t *testing.T) {
@@ -25,7 +29,8 @@ func TestSeedIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res1, err := seed.Run(ctx(t), s, seed.Options{DataDir: abs, OrgSlug: slug})
+	orgs, docSvc := seedDeps(s)
+	res1, err := seed.Run(ctx(t), orgs, docSvc, seed.Options{DataDir: abs, OrgSlug: slug})
 	if err != nil {
 		t.Fatalf("first seed: %v", err)
 	}
@@ -36,7 +41,7 @@ func TestSeedIdempotent(t *testing.T) {
 		t.Fatalf("org mismatch")
 	}
 
-	res2, err := seed.Run(ctx(t), s, seed.Options{DataDir: abs, OrgSlug: slug})
+	res2, err := seed.Run(ctx(t), orgs, docSvc, seed.Options{DataDir: abs, OrgSlug: slug})
 	if err != nil {
 		t.Fatalf("second seed: %v", err)
 	}
@@ -47,12 +52,12 @@ func TestSeedIdempotent(t *testing.T) {
 		t.Fatalf("second skipped=%d want >= %d", res2.Skipped, res1.Inserted)
 	}
 
-	docs, err := s.ListDocumentsByOrg(ctx(t), org.ID)
+	listed, err := s.ListDocumentsByOrg(ctx(t), org.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	seeds := 0
-	for _, d := range docs {
+	for _, d := range listed {
 		if d.SourceType == "seed" {
 			seeds++
 		}
@@ -60,4 +65,9 @@ func TestSeedIdempotent(t *testing.T) {
 	if seeds != res1.Inserted {
 		t.Fatalf("seed docs in db=%d inserted=%d", seeds, res1.Inserted)
 	}
+}
+
+func seedDeps(s *postgres.Store) (seed.OrgLookup, *document.Service) {
+	q := s.Queries()
+	return authrepo.NewRepository(q), document.NewService(documentrepo.NewDocumentRepository(q), document.JobsFrom(s.Jobs()))
 }
