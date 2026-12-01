@@ -21,7 +21,7 @@ func TestHydrateTrustedIntegration(t *testing.T) {
 	chunkDel := mustInsertChunkFull(t, s, org.ID, deleting.ID, "", "should drop", 0)
 	chunkOther := mustInsertChunkFull(t, s, orgB.ID, mustCreateDocStatus(t, s, orgB.ID, "other", "x", "ready").ID, "", "other org", 0)
 
-	got, err := retrieval.HydrateTrusted(ctx(t), s, org.ID, []retrieval.CandidateHit{
+	got, err := retrieval.HydrateTrusted(ctx(t), retrieval.AdaptStore(s), org.ID, []retrieval.CandidateHit{
 		{ChunkID: chunkReady, DocumentVersion: int(ready.Version), VectorScore: 0.99},
 		{ChunkID: chunkDel, VectorScore: 0.8},
 		{ChunkID: chunkOther, VectorScore: 0.7},
@@ -68,7 +68,7 @@ func TestPersistRetrievalsIntegration(t *testing.T) {
 		{ChunkID: c1, Rank: 1, VectorScore: 0.9, RerankScore: &score, Selected: true},
 		{ChunkID: c2, Rank: 2, VectorScore: 0.5, Selected: false},
 	}
-	if err := retrieval.PersistRetrievals(ctx(t), s, org.ID, &q.ID, hits); err != nil {
+	if err := retrieval.PersistRetrievals(ctx(t), retrieval.AdaptStore(s), org.ID, &q.ID, hits); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := s.ListQueryRetrievalsByQuery(ctx(t), q.ID)
@@ -86,7 +86,7 @@ func TestPersistRetrievalsIntegration(t *testing.T) {
 	}
 
 	// Second persist replaces the set (idempotent).
-	if err := retrieval.PersistRetrievals(ctx(t), s, org.ID, &q.ID, []retrieval.ChunkHit{
+	if err := retrieval.PersistRetrievals(ctx(t), retrieval.AdaptStore(s), org.ID, &q.ID, []retrieval.ChunkHit{
 		{ChunkID: c2, Rank: 1, VectorScore: 0.99, Selected: true},
 	}); err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestPersistRetrievalsIntegration(t *testing.T) {
 
 	// Cross-org query id must fail.
 	orgB, _ := seedOrgAdmin(t, s, "pers-b-"+uuid.NewString()[:8])
-	err = retrieval.PersistRetrievals(ctx(t), s, orgB.ID, &q.ID, hits)
+	err = retrieval.PersistRetrievals(ctx(t), retrieval.AdaptStore(s), orgB.ID, &q.ID, hits)
 	if err == nil {
 		t.Fatal("expected cross-org persist to fail")
 	}
