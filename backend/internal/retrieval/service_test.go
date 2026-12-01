@@ -14,7 +14,6 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
-	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector/memory"
 )
@@ -49,13 +48,13 @@ func TestServiceRetrieveHappyPath(t *testing.T) {
 	}
 
 	docs := &svcDocStore{
-		chunks: map[uuid.UUID]postgres.Chunk{
+		chunks: map[uuid.UUID]retrieval.ChunkRecord{
 			chunkID: {
 				ID: chunkID, OrgID: org, DocumentID: docID,
 				Content: content, ChunkIndex: 0, ChunkerVersion: "heading-v1",
 			},
 		},
-		docs: map[uuid.UUID]postgres.Document{
+		docs: map[uuid.UUID]retrieval.DocumentRecord{
 			docID: {ID: docID, OrgID: org, Title: "Policy", Status: "ready", Version: 1},
 		},
 	}
@@ -102,7 +101,7 @@ func TestServiceRetrieveEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc, err := retrieval.NewService(retrieval.ServiceDeps{
-		Docs:   &svcDocStore{chunks: map[uuid.UUID]postgres.Chunk{}, docs: map[uuid.UUID]postgres.Document{}},
+		Docs:   &svcDocStore{chunks: map[uuid.UUID]retrieval.ChunkRecord{}, docs: map[uuid.UUID]retrieval.DocumentRecord{}},
 		Embed:  emb,
 		Vector: vec,
 		Config: config.Config{Provider: config.Provider{Vector: config.Vector{Dimension: 4}}},
@@ -164,10 +163,10 @@ func TestServiceRetrieveObservabilityNoLeak(t *testing.T) {
 
 	svc, err := retrieval.NewService(retrieval.ServiceDeps{
 		Docs: &svcDocStore{
-			chunks: map[uuid.UUID]postgres.Chunk{
+			chunks: map[uuid.UUID]retrieval.ChunkRecord{
 				chunkID: {ID: chunkID, OrgID: org, DocumentID: docID, Content: secretBody},
 			},
-			docs: map[uuid.UUID]postgres.Document{
+			docs: map[uuid.UUID]retrieval.DocumentRecord{
 				docID: {ID: docID, OrgID: org, Title: "T", Status: "ready", Version: 1},
 			},
 		},
@@ -208,7 +207,7 @@ func TestServiceRetrieveEmptyEmitsEmptyTotal(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 	svc, _ := retrieval.NewService(retrieval.ServiceDeps{
-		Docs:  &svcDocStore{chunks: map[uuid.UUID]postgres.Chunk{}, docs: map[uuid.UUID]postgres.Document{}},
+		Docs:  &svcDocStore{chunks: map[uuid.UUID]retrieval.ChunkRecord{}, docs: map[uuid.UUID]retrieval.DocumentRecord{}},
 		Embed: emb, Vector: vec,
 		Config: config.Config{Provider: config.Provider{Vector: config.Vector{Dimension: 4}}},
 		Log:    log,
@@ -226,7 +225,7 @@ func TestServiceRetrievePersistRequiresQueryStore(t *testing.T) {
 	emb, _ := fake.New(fake.Options{Dimensions: 4})
 	vec, _ := memory.New(4)
 	svc, _ := retrieval.NewService(retrieval.ServiceDeps{
-		Docs:  &svcDocStore{chunks: map[uuid.UUID]postgres.Chunk{}, docs: map[uuid.UUID]postgres.Document{}},
+		Docs:  &svcDocStore{chunks: map[uuid.UUID]retrieval.ChunkRecord{}, docs: map[uuid.UUID]retrieval.DocumentRecord{}},
 		Embed: emb, Vector: vec,
 		Config: config.Config{Provider: config.Provider{Vector: config.Vector{Dimension: 4}}},
 	})
@@ -254,20 +253,21 @@ func TestServiceRetrieveWithPersist(t *testing.T) {
 		Metadata: vector.Metadata{ChunkID: chunkID, DocumentID: docID, OrgID: org, DocumentVersion: 1},
 	}})
 
-	store := &svcFullStore{
+	full := &svcFullStore{
 		svcDocStore: svcDocStore{
-			chunks: map[uuid.UUID]postgres.Chunk{
+			chunks: map[uuid.UUID]retrieval.ChunkRecord{
 				chunkID: {ID: chunkID, OrgID: org, DocumentID: docID, Content: content},
 			},
-			docs: map[uuid.UUID]postgres.Document{
+			docs: map[uuid.UUID]retrieval.DocumentRecord{
 				docID: {ID: docID, OrgID: org, Title: "Ship", Status: "ready", Version: 1},
 			},
 		},
-		query: postgres.Query{ID: qid, OrgID: org},
+		orgID:   org,
+		queryID: qid,
 	}
 
 	svc, err := retrieval.NewService(retrieval.ServiceDeps{
-		Docs: store, Queries: store, Embed: emb, Vector: vec,
+		Docs: full, Queries: full, Embed: emb, Vector: vec,
 		Config: config.Config{
 			Provider:  config.Provider{Vector: config.Vector{Dimension: 4}},
 			Retrieval: config.Retrieval{EmbedTimeout: time.Second},
@@ -282,8 +282,8 @@ func TestServiceRetrieveWithPersist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(store.replaced) != 1 || len(store.replaced[0]) != 1 {
-		t.Fatalf("persist=%v", store.replaced)
+	if len(full.replaced) != 1 || len(full.replaced[0]) != 1 {
+		t.Fatalf("persist=%v", full.replaced)
 	}
 	if len(res.Selected) != 1 {
 		t.Fatalf("selected=%d", len(res.Selected))
@@ -291,12 +291,12 @@ func TestServiceRetrieveWithPersist(t *testing.T) {
 }
 
 type svcDocStore struct {
-	chunks map[uuid.UUID]postgres.Chunk
-	docs   map[uuid.UUID]postgres.Document
+	chunks map[uuid.UUID]retrieval.ChunkRecord
+	docs   map[uuid.UUID]retrieval.DocumentRecord
 }
 
-func (f *svcDocStore) GetChunksByIDs(_ context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]postgres.Chunk, error) {
-	var out []postgres.Chunk
+func (f *svcDocStore) GetChunksByIDs(_ context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]retrieval.ChunkRecord, error) {
+	var out []retrieval.ChunkRecord
 	for _, id := range ids {
 		c, ok := f.chunks[id]
 		if !ok || c.OrgID != orgID {
@@ -307,29 +307,30 @@ func (f *svcDocStore) GetChunksByIDs(_ context.Context, orgID uuid.UUID, ids []u
 	return out, nil
 }
 
-func (f *svcDocStore) GetDocument(_ context.Context, orgID, id uuid.UUID) (postgres.Document, error) {
+func (f *svcDocStore) GetDocument(_ context.Context, orgID, id uuid.UUID) (retrieval.DocumentRecord, error) {
 	d, ok := f.docs[id]
 	if !ok || d.OrgID != orgID {
-		return postgres.Document{}, store.ErrNotFound
+		return retrieval.DocumentRecord{}, store.ErrNotFound
 	}
 	return d, nil
 }
 
 type svcFullStore struct {
 	svcDocStore
-	query    postgres.Query
-	replaced [][]postgres.InsertQueryRetrievalsParams
+	orgID    uuid.UUID
+	queryID  uuid.UUID
+	replaced [][]retrieval.RetrievalRow
 }
 
-func (f *svcFullStore) GetQuery(_ context.Context, orgID, id uuid.UUID) (postgres.Query, error) {
-	if f.query.ID != id || f.query.OrgID != orgID {
-		return postgres.Query{}, store.ErrNotFound
+func (f *svcFullStore) EnsureQuery(_ context.Context, orgID, id uuid.UUID) error {
+	if f.queryID != id || f.orgID != orgID {
+		return store.ErrNotFound
 	}
-	return f.query, nil
+	return nil
 }
 
-func (f *svcFullStore) ReplaceQueryRetrievals(_ context.Context, _ uuid.UUID, rows []postgres.InsertQueryRetrievalsParams) error {
-	cp := make([]postgres.InsertQueryRetrievalsParams, len(rows))
+func (f *svcFullStore) ReplaceQueryRetrievals(_ context.Context, _ uuid.UUID, rows []retrieval.RetrievalRow) error {
+	cp := make([]retrieval.RetrievalRow, len(rows))
 	copy(cp, rows)
 	f.replaced = append(f.replaced, cp)
 	return nil

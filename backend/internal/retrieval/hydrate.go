@@ -7,7 +7,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
-	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
 // ChunkHit is a trusted retrieval candidate hydrated from Postgres.
@@ -25,12 +24,6 @@ type ChunkHit struct {
 	RerankScore     *float64
 	Rank            int
 	Selected        bool
-}
-
-// DocumentStore is the Postgres surface HydrateTrusted needs.
-type DocumentStore interface {
-	GetChunksByIDs(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]postgres.Chunk, error)
-	GetDocument(ctx context.Context, orgID, id uuid.UUID) (postgres.Document, error)
 }
 
 // HydrateTrusted loads org-scoped chunk/document rows and drops unsafe candidates.
@@ -66,12 +59,12 @@ func HydrateTrusted(ctx context.Context, db DocumentStore, orgID uuid.UUID, cand
 	if err != nil {
 		return nil, err
 	}
-	byChunk := make(map[uuid.UUID]postgres.Chunk, len(rows))
+	byChunk := make(map[uuid.UUID]ChunkRecord, len(rows))
 	for _, row := range rows {
 		byChunk[row.ID] = row
 	}
 
-	docs := make(map[uuid.UUID]postgres.Document)
+	docs := make(map[uuid.UUID]DocumentRecord)
 	out := make([]ChunkHit, 0, len(candidates))
 	for _, cand := range candidates {
 		chunk, ok := byChunk[cand.ChunkID]
@@ -97,23 +90,19 @@ func HydrateTrusted(ctx context.Context, db DocumentStore, orgID uuid.UUID, cand
 		if doc.Status != "ready" {
 			continue
 		}
-		if cand.DocumentVersion != 0 && cand.DocumentVersion != int(doc.Version) {
+		if cand.DocumentVersion != 0 && cand.DocumentVersion != doc.Version {
 			continue // stale vector metadata
 		}
 
-		heading := ""
-		if chunk.HeadingPath != nil {
-			heading = *chunk.HeadingPath
-		}
 		out = append(out, ChunkHit{
 			ChunkID:         chunk.ID,
 			DocumentID:      chunk.DocumentID,
 			DocumentTitle:   doc.Title,
-			HeadingPath:     heading,
+			HeadingPath:     chunk.HeadingPath,
 			Content:         chunk.Content,
-			ChunkIndex:      int(chunk.ChunkIndex),
+			ChunkIndex:      chunk.ChunkIndex,
 			ChunkerVersion:  chunk.ChunkerVersion,
-			DocumentVersion: int(doc.Version),
+			DocumentVersion: doc.Version,
 			VectorScore:     cand.VectorScore,
 		})
 	}

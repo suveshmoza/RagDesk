@@ -164,12 +164,17 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 	}
 
 	attrs := s.baseAttrs(ctx, req, topK)
+	st := observability.Stages{
+		Prefix: "retrieval",
+		Log:    s.log,
+		Observe: func(c context.Context, name string, d time.Duration) {
+			s.observeStage(c, name, d, attrs)
+		},
+	}
 
-	start := time.Now()
-	stageCtx, stageSpan := observability.Start(ctx, "retrieval.embed")
-	embedded, err := EmbedQuestion(stageCtx, s.emb, clean, expectedDim, s.cfg.Retrieval.EmbedTimeout)
-	observability.End(stageSpan, err)
-	s.observeStage(ctx, StageEmbed, time.Since(start), attrs)
+	embedded, err := observability.Run(ctx, st, StageEmbed, func(c context.Context) (EmbedResult, error) {
+		return EmbedQuestion(c, s.emb, clean, expectedDim, s.cfg.Retrieval.EmbedTimeout)
+	})
 	if err != nil {
 		observability.End(span, err)
 		return out, err
@@ -180,29 +185,29 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 		observability.AttrEmbeddingModel.String(embedded.Model),
 	)
 
-	start = time.Now()
-	stageCtx, stageSpan = observability.Start(ctx, "retrieval.search")
-	candidates, err := SearchVectors(stageCtx, s.vec, req.OrgID, embedded.Vector, topK)
-	observability.End(stageSpan, err)
-	s.observeStage(ctx, StageSearch, time.Since(start), attrs)
+	candidates, err := observability.Run(ctx, st, StageSearch, func(c context.Context) ([]CandidateHit, error) {
+		return SearchVectors(c, s.vec, req.OrgID, embedded.Vector, topK)
+	})
 	if err != nil {
 		observability.End(span, err)
 		return out, err
 	}
 
-	start = time.Now()
-	stageCtx, stageSpan = observability.Start(ctx, "retrieval.fetch")
-	hits, err := HydrateTrusted(stageCtx, s.docs, req.OrgID, candidates)
-	observability.End(stageSpan, err)
-	s.observeStage(ctx, StageFetch, time.Since(start), attrs)
+	hits, err := observability.Run(ctx, st, StageFetch, func(c context.Context) ([]ChunkHit, error) {
+		return HydrateTrusted(c, s.docs, req.OrgID, candidates)
+	})
 	if err != nil {
 		observability.End(span, err)
 		return out, err
 	}
 
-	start = time.Now()
-	hits = ApplyRerank(hits, clean, hybrid, s.cfg.Retrieval.HybridVectorWeight)
-	s.observeStage(ctx, StageRerank, time.Since(start), attrs)
+	hits, err = observability.Run(ctx, st, StageRerank, func(context.Context) ([]ChunkHit, error) {
+		return ApplyRerank(hits, clean, hybrid, s.cfg.Retrieval.HybridVectorWeight), nil
+	})
+	if err != nil {
+		observability.End(span, err)
+		return out, err
+	}
 
 	hits = SelectContext(hits, maxChunks, tokenBudget, s.cfg.Retrieval.MinVectorScore)
 	selected := SelectedHits(hits)
@@ -213,11 +218,9 @@ func (s *Service) Retrieve(ctx context.Context, req Request) (Result, error) {
 			observability.End(span, err)
 			return out, err
 		}
-		start = time.Now()
-		stageCtx, stageSpan = observability.Start(ctx, "retrieval.persist")
-		err = PersistRetrievals(stageCtx, s.queries, req.OrgID, req.QueryID, hits)
-		observability.End(stageSpan, err)
-		s.observeStage(ctx, StagePersist, time.Since(start), attrs)
+		err = observability.RunVoid(ctx, st, StagePersist, func(c context.Context) error {
+			return PersistRetrievals(c, s.queries, req.OrgID, req.QueryID, hits)
+		})
 		if err != nil {
 			observability.End(span, err)
 			return out, err

@@ -8,7 +8,6 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
-	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
 func TestHydrateTrustedHappyPath(t *testing.T) {
@@ -17,14 +16,14 @@ func TestHydrateTrustedHappyPath(t *testing.T) {
 	chunkID := uuid.New()
 	heading := "Billing > Refunds"
 	db := &fakeDocStore{
-		chunks: map[uuid.UUID]postgres.Chunk{
+		chunks: map[uuid.UUID]retrieval.ChunkRecord{
 			chunkID: {
 				ID: chunkID, OrgID: org, DocumentID: docID,
-				Content: "Refund within 14 days.", HeadingPath: &heading,
+				Content: "Refund within 14 days.", HeadingPath: heading,
 				ChunkIndex: 0, ChunkerVersion: "heading-v1",
 			},
 		},
-		docs: map[uuid.UUID]postgres.Document{
+		docs: map[uuid.UUID]retrieval.DocumentRecord{
 			docID: {ID: docID, OrgID: org, Title: "Billing", Status: "ready", Version: 1},
 		},
 	}
@@ -49,7 +48,7 @@ func TestHydrateTrustedHappyPath(t *testing.T) {
 
 func TestHydrateTrustedDropsMissingChunk(t *testing.T) {
 	org := uuid.New()
-	db := &fakeDocStore{chunks: map[uuid.UUID]postgres.Chunk{}, docs: map[uuid.UUID]postgres.Document{}}
+	db := &fakeDocStore{chunks: map[uuid.UUID]retrieval.ChunkRecord{}, docs: map[uuid.UUID]retrieval.DocumentRecord{}}
 	got, err := retrieval.HydrateTrusted(context.Background(), db, org, []retrieval.CandidateHit{{
 		ChunkID: uuid.New(), VectorScore: 0.5,
 	}})
@@ -66,10 +65,10 @@ func TestHydrateTrustedDropsNonReadyDocument(t *testing.T) {
 	docID := uuid.New()
 	chunkID := uuid.New()
 	db := &fakeDocStore{
-		chunks: map[uuid.UUID]postgres.Chunk{
+		chunks: map[uuid.UUID]retrieval.ChunkRecord{
 			chunkID: {ID: chunkID, OrgID: org, DocumentID: docID, Content: "x"},
 		},
-		docs: map[uuid.UUID]postgres.Document{
+		docs: map[uuid.UUID]retrieval.DocumentRecord{
 			docID: {ID: docID, OrgID: org, Title: "T", Status: "deleting", Version: 1},
 		},
 	}
@@ -89,10 +88,10 @@ func TestHydrateTrustedDropsStaleVersion(t *testing.T) {
 	docID := uuid.New()
 	chunkID := uuid.New()
 	db := &fakeDocStore{
-		chunks: map[uuid.UUID]postgres.Chunk{
+		chunks: map[uuid.UUID]retrieval.ChunkRecord{
 			chunkID: {ID: chunkID, OrgID: org, DocumentID: docID, Content: "x"},
 		},
-		docs: map[uuid.UUID]postgres.Document{
+		docs: map[uuid.UUID]retrieval.DocumentRecord{
 			docID: {ID: docID, OrgID: org, Title: "T", Status: "ready", Version: 3},
 		},
 	}
@@ -113,13 +112,13 @@ func TestHydrateTrustedPostgresWinsOverVectorMetadata(t *testing.T) {
 	chunkID := uuid.New()
 	heading := "From Postgres"
 	db := &fakeDocStore{
-		chunks: map[uuid.UUID]postgres.Chunk{
+		chunks: map[uuid.UUID]retrieval.ChunkRecord{
 			chunkID: {
 				ID: chunkID, OrgID: org, DocumentID: docID,
-				Content: "trusted body", HeadingPath: &heading, ChunkIndex: 2, ChunkerVersion: "heading-v1",
+				Content: "trusted body", HeadingPath: heading, ChunkIndex: 2, ChunkerVersion: "heading-v1",
 			},
 		},
-		docs: map[uuid.UUID]postgres.Document{
+		docs: map[uuid.UUID]retrieval.DocumentRecord{
 			docID: {ID: docID, OrgID: org, Title: "Trusted Title", Status: "ready", Version: 2},
 		},
 	}
@@ -153,11 +152,11 @@ func TestHydrateTrustedPreservesCandidateOrder(t *testing.T) {
 	docID := uuid.New()
 	c1, c2 := uuid.New(), uuid.New()
 	db := &fakeDocStore{
-		chunks: map[uuid.UUID]postgres.Chunk{
+		chunks: map[uuid.UUID]retrieval.ChunkRecord{
 			c1: {ID: c1, OrgID: org, DocumentID: docID, Content: "one"},
 			c2: {ID: c2, OrgID: org, DocumentID: docID, Content: "two"},
 		},
-		docs: map[uuid.UUID]postgres.Document{
+		docs: map[uuid.UUID]retrieval.DocumentRecord{
 			docID: {ID: docID, OrgID: org, Title: "T", Status: "ready", Version: 1},
 		},
 	}
@@ -174,12 +173,12 @@ func TestHydrateTrustedPreservesCandidateOrder(t *testing.T) {
 }
 
 type fakeDocStore struct {
-	chunks map[uuid.UUID]postgres.Chunk
-	docs   map[uuid.UUID]postgres.Document
+	chunks map[uuid.UUID]retrieval.ChunkRecord
+	docs   map[uuid.UUID]retrieval.DocumentRecord
 }
 
-func (f *fakeDocStore) GetChunksByIDs(_ context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]postgres.Chunk, error) {
-	var out []postgres.Chunk
+func (f *fakeDocStore) GetChunksByIDs(_ context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]retrieval.ChunkRecord, error) {
+	var out []retrieval.ChunkRecord
 	for _, id := range ids {
 		c, ok := f.chunks[id]
 		if !ok || c.OrgID != orgID {
@@ -190,10 +189,10 @@ func (f *fakeDocStore) GetChunksByIDs(_ context.Context, orgID uuid.UUID, ids []
 	return out, nil
 }
 
-func (f *fakeDocStore) GetDocument(_ context.Context, orgID, id uuid.UUID) (postgres.Document, error) {
+func (f *fakeDocStore) GetDocument(_ context.Context, orgID, id uuid.UUID) (retrieval.DocumentRecord, error) {
 	d, ok := f.docs[id]
 	if !ok || d.OrgID != orgID {
-		return postgres.Document{}, store.ErrNotFound
+		return retrieval.DocumentRecord{}, store.ErrNotFound
 	}
 	return d, nil
 }

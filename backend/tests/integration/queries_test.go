@@ -365,9 +365,10 @@ func newQueryMuxWithAnswer(t *testing.T, s *postgres.Store, seedQuestion string,
 			MaxTokens:                128,
 		},
 	}
+	docs := retrieval.AdaptStore(s)
 	ret, err := retrieval.NewService(retrieval.ServiceDeps{
-		Docs:    s,
-		Queries: s,
+		Docs:    docs,
+		Queries: docs,
 		Embed:   emb,
 		Vector:  vec,
 		Config:  cfg,

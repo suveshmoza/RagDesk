@@ -78,9 +78,10 @@ func RunAPI(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("llm client: %w", err)
 	}
+	docs := retrieval.AdaptStore(db)
 	ret, err := retrieval.NewService(retrieval.ServiceDeps{
-		Docs:    db,
-		Queries: db,
+		Docs:    docs,
+		Queries: docs,
 		Embed:   emb,
 		Vector:  vec,
 		Config:  cfg,

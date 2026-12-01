@@ -7,31 +7,31 @@ import (
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
-	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
 type fakeQueryStore struct {
-	query      postgres.Query
+	orgID      uuid.UUID
+	queryID    uuid.UUID
 	getErr     error
-	replaced   [][]postgres.InsertQueryRetrievalsParams
+	replaced   [][]RetrievalRow
 	replaceErr error
 }
 
-func (f *fakeQueryStore) GetQuery(_ context.Context, orgID, id uuid.UUID) (postgres.Query, error) {
+func (f *fakeQueryStore) EnsureQuery(_ context.Context, orgID, id uuid.UUID) error {
 	if f.getErr != nil {
-		return postgres.Query{}, f.getErr
+		return f.getErr
 	}
-	if f.query.ID != id || f.query.OrgID != orgID {
-		return postgres.Query{}, store.ErrNotFound
+	if f.queryID != id || f.orgID != orgID {
+		return store.ErrNotFound
 	}
-	return f.query, nil
+	return nil
 }
 
-func (f *fakeQueryStore) ReplaceQueryRetrievals(_ context.Context, _ uuid.UUID, rows []postgres.InsertQueryRetrievalsParams) error {
+func (f *fakeQueryStore) ReplaceQueryRetrievals(_ context.Context, _ uuid.UUID, rows []RetrievalRow) error {
 	if f.replaceErr != nil {
 		return f.replaceErr
 	}
-	cp := make([]postgres.InsertQueryRetrievalsParams, len(rows))
+	cp := make([]RetrievalRow, len(rows))
 	copy(cp, rows)
 	f.replaced = append(f.replaced, cp)
 	return nil
@@ -54,7 +54,7 @@ func TestPersistRetrievalsWritesAllHits(t *testing.T) {
 	c1 := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	c2 := uuid.MustParse("22222222-2222-2222-2222-222222222222")
 	score := 0.8
-	f := &fakeQueryStore{query: postgres.Query{ID: qid, OrgID: orgID}}
+	f := &fakeQueryStore{orgID: orgID, queryID: qid}
 
 	err := PersistRetrievals(context.Background(), f, orgID, &qid, []ChunkHit{
 		{ChunkID: c1, Rank: 1, VectorScore: 0.9, RerankScore: &score, Selected: true},
@@ -67,10 +67,10 @@ func TestPersistRetrievalsWritesAllHits(t *testing.T) {
 		t.Fatalf("replaced=%v", f.replaced)
 	}
 	r0, r1 := f.replaced[0][0], f.replaced[0][1]
-	if r0.ChunkID.Bytes != c1 || !r0.SelectedForContext || r0.Rank != 1 {
+	if r0.ChunkID != c1 || !r0.Selected || r0.Rank != 1 {
 		t.Fatalf("row0=%+v", r0)
 	}
-	if r1.ChunkID.Bytes != c2 || r1.SelectedForContext || r1.Rank != 2 {
+	if r1.ChunkID != c2 || r1.Selected || r1.Rank != 2 {
 		t.Fatalf("row1=%+v", r1)
 	}
 	if r0.RerankScore == nil || *r0.RerankScore != score {
@@ -92,7 +92,7 @@ func TestPersistRetrievalsQueryNotFound(t *testing.T) {
 
 func TestPersistRetrievalsWrongOrg(t *testing.T) {
 	qid := uuid.New()
-	f := &fakeQueryStore{query: postgres.Query{ID: qid, OrgID: uuid.New()}}
+	f := &fakeQueryStore{queryID: qid, orgID: uuid.New()}
 	err := PersistRetrievals(context.Background(), f, uuid.New(), &qid, nil)
 	if providers.KindOf(err) != providers.KindNotFound {
 		t.Fatalf("kind=%v err=%v", providers.KindOf(err), err)
@@ -104,7 +104,7 @@ func TestPersistRetrievalsIdempotentReplace(t *testing.T) {
 	qid := uuid.New()
 	c1 := uuid.New()
 	c2 := uuid.New()
-	f := &fakeQueryStore{query: postgres.Query{ID: qid, OrgID: orgID}}
+	f := &fakeQueryStore{orgID: orgID, queryID: qid}
 
 	_ = PersistRetrievals(context.Background(), f, orgID, &qid, []ChunkHit{
 		{ChunkID: c1, Rank: 1, VectorScore: 0.9, Selected: true},
@@ -116,7 +116,7 @@ func TestPersistRetrievalsIdempotentReplace(t *testing.T) {
 	if len(f.replaced) != 2 {
 		t.Fatalf("want 2 replaces, got %d", len(f.replaced))
 	}
-	if len(f.replaced[1]) != 1 || f.replaced[1][0].ChunkID.Bytes != c2 {
+	if len(f.replaced[1]) != 1 || f.replaced[1][0].ChunkID != c2 {
 		t.Fatalf("second set=%v", f.replaced[1])
 	}
 }
