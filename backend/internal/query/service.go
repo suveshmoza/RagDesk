@@ -15,16 +15,6 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 )
 
-// Sink receives one SSE event. The handler writes the bytes.
-type Sink interface {
-	Event(name string, payload map[string]any) error
-}
-
-// DiscardSink drops every event. Eval uses it because it reads the Summary instead.
-type DiscardSink struct{}
-
-func (DiscardSink) Event(string, map[string]any) error { return nil }
-
 type Retriever interface {
 	Retrieve(ctx context.Context, req retrieval.Request) (retrieval.Result, error)
 }

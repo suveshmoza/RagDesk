@@ -88,20 +88,25 @@ func (x *session) noteToken() {
 	observability.DefaultMetrics.QueryTTFT.Observe(time.Since(x.started).Seconds())
 }
 
-// token appends text to the answer and sends it.
+// token appends text to the answer, emits the token, then any new citations.
 func (x *session) token(sink Sink, text string) error {
 	x.noteToken()
 	x.answer.WriteString(text)
-	if err := sink.Event("token", map[string]any{"text": text}); err != nil {
+	if err := sink.Token(text); err != nil {
 		return errClientGone
+	}
+	for _, src := range x.cites.Feed(text) {
+		if err := sink.Citation(src); err != nil {
+			return errClientGone
+		}
 	}
 	return nil
 }
 
-// citations sends each allowed citation once, as soon as the answer contains it.
+// citations flushes any remaining citations after the stream ends.
 func (x *session) citations(sink Sink) error {
 	for _, src := range x.cites.Update(x.answer.String()) {
-		if err := sink.Event("citation", src.SSEPayload()); err != nil {
+		if err := sink.Citation(src); err != nil {
 			return errClientGone
 		}
 	}
@@ -110,7 +115,7 @@ func (x *session) citations(sink Sink) error {
 
 // fail reports a code to the sink and returns the failure for the deferred classification.
 func (x *session) fail(sink Sink, code, message string, status Status, cause error) error {
-	_ = sink.Event("error", map[string]any{"code": code, "message": message})
+	_ = sink.Error(code, message)
 	return &runFailure{outcome: Outcome{Status: status, Code: code}, cause: cause}
 }
 

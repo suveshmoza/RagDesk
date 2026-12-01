@@ -57,18 +57,18 @@ func (x *session) run(ctx context.Context, sink Sink) error {
 	score := decision.AnswerabilityScore
 	x.score = &score
 
-	meta := map[string]any{
-		"query_id":            q.ID.String(),
-		"prompt_version":      decision.PromptVersion,
-		"abstained":           decision.Abstained,
-		"answerability_score": decision.AnswerabilityScore,
-		"context_coverage":    decision.ContextCoverage,
-		"selected_count":      decision.SelectedCount,
+	meta := MetaEvent{
+		QueryID:            q.ID.String(),
+		PromptVersion:      decision.PromptVersion,
+		Abstained:          decision.Abstained,
+		AnswerabilityScore: decision.AnswerabilityScore,
+		ContextCoverage:    decision.ContextCoverage,
+		SelectedCount:      decision.SelectedCount,
 	}
 	if decision.Abstained && decision.Reason != generation.ReasonNone {
-		meta["abstain_reason"] = string(decision.Reason)
+		meta.AbstainReason = string(decision.Reason)
 	}
-	if err := sink.Event("meta", meta); err != nil {
+	if err := sink.Meta(meta); err != nil {
 		return errClientGone
 	}
 
@@ -99,9 +99,6 @@ func (x *session) run(ctx context.Context, sink Sink) error {
 			if err := x.token(sink, *ev.Token); err != nil {
 				return err
 			}
-			if err := x.citations(sink); err != nil {
-				return err
-			}
 		}
 		if ev.Done != nil {
 			x.usage = *ev.Done
@@ -129,23 +126,18 @@ func (x *session) failRetrieval(sink Sink, err error) error {
 func (x *session) done(sink Sink) error {
 	rep := x.cites.Report()
 	latency := time.Since(x.started).Milliseconds()
-	payload := donePayload(StatusCompleted, x.usage.PromptTokens, x.usage.CompletionTokens, latency, x.decision, x.abstained, rep)
-	if err := sink.Event("done", payload); err != nil {
+	if err := sink.Done(DoneEvent{
+		Status:              StatusCompleted,
+		PromptTokens:        x.usage.PromptTokens,
+		CompletionTokens:    x.usage.CompletionTokens,
+		LatencyMs:           latency,
+		AnswerabilityScore:  x.decision.AnswerabilityScore,
+		Abstained:           x.abstained,
+		CitationCorrectness: rep.Correctness,
+		CitationsEmitted:    len(rep.Valid),
+		CitationsDiscarded:  len(rep.Invalid) + rep.Malformed,
+	}); err != nil {
 		return errClientGone
 	}
 	return nil
-}
-
-func donePayload(status Status, promptTokens, completionTokens int, latencyMs int64, decision generation.Decision, abstained bool, rep generation.CitationReport) map[string]any {
-	return map[string]any{
-		"status":               status,
-		"prompt_tokens":        promptTokens,
-		"completion_tokens":    completionTokens,
-		"latency_ms":           latencyMs,
-		"answerability_score":  decision.AnswerabilityScore,
-		"abstained":            abstained,
-		"citation_correctness": rep.Correctness,
-		"citations_emitted":    len(rep.Valid),
-		"citations_discarded":  len(rep.Invalid) + rep.Malformed,
-	}
 }

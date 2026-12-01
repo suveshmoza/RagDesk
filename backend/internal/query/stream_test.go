@@ -93,13 +93,19 @@ type recordSink struct {
 	failOn string // event name that returns an error
 }
 
-func (s *recordSink) Event(name string, _ map[string]any) error {
+func (s *recordSink) push(name string) error {
 	s.names = append(s.names, name)
 	if name == s.failOn {
 		return errors.New("write failed")
 	}
 	return nil
 }
+
+func (s *recordSink) Meta(MetaEvent) error                    { return s.push("meta") }
+func (s *recordSink) Token(string) error                      { return s.push("token") }
+func (s *recordSink) Citation(generation.TrustedSource) error { return s.push("citation") }
+func (s *recordSink) Done(DoneEvent) error                    { return s.push("done") }
+func (s *recordSink) Error(string, string) error              { return s.push("error") }
 
 func tok(s string) llm.StreamEvent { return llm.StreamEvent{Token: &s} }
 

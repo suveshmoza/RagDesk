@@ -73,13 +73,13 @@ func (h *QueryHandler) CreateQuery(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 
-	sink, err := sse.NewSSEWriter(w)
+	writer, err := sse.NewSSEWriter(w)
 	if err != nil {
 		h.service.Abort(r.Context(), q)
 		return &httpx.Error{Status: http.StatusInternalServerError, Message: "streaming unsupported", Err: err}
 	}
-	stop := sink.StartHeartbeat(r.Context(), sse.DefaultHeartbeat)
+	stop := writer.StartHeartbeat(r.Context(), sse.DefaultHeartbeat)
 	defer stop()
-	h.service.Stream(r.Context(), q, in, sink)
+	h.service.Stream(r.Context(), q, in, SSESink{W: writer})
 	return nil
 }
