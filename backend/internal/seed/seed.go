@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
+	"github.com/suveshmoza/ragdesk/backend/internal/content"
 	"github.com/suveshmoza/ragdesk/backend/internal/document"
-	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
 )
 
 // Result summarizes one seed run (no document bodies).
@@ -77,11 +77,11 @@ func Run(ctx context.Context, orgs OrgLookup, docs *document.Service, opts Optio
 		if err != nil {
 			return out, fmt.Errorf("read %s: %w", path, err)
 		}
-		canonical, err := ingestion.CanonicalForHash(raw)
+		canonical, err := content.CanonicalForHash(raw)
 		if err != nil {
 			return out, fmt.Errorf("normalize %s: %w", path, err)
 		}
-		hash := ingestion.ContentHash(canonical)
+		hash := content.Hash(canonical)
 
 		if _, err := docs.GetDocumentByContentHash(ctx, org.ID, hash); err == nil {
 			out.Skipped++

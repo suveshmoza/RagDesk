@@ -6,7 +6,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
+	"github.com/suveshmoza/ragdesk/backend/internal/content"
 )
 
 const (
@@ -91,7 +91,7 @@ func (s *Service) CreateDocument(ctx context.Context, orgID uuid.UUID, title, ca
 		SourceType:  SourceUpload,
 		Title:       title,
 		RawContent:  canonical,
-		ContentHash: ingestion.ContentHash(canonical),
+		ContentHash: content.Hash(canonical),
 		Status:      StatusPending,
 		Version:     1,
 	})
@@ -106,7 +106,7 @@ func (s *Service) ImportSeed(ctx context.Context, orgID uuid.UUID, title, canoni
 		SourceUri:   &uri,
 		Title:       title,
 		RawContent:  canonical,
-		ContentHash: ingestion.ContentHash(canonical),
+		ContentHash: content.Hash(canonical),
 		Status:      StatusPending,
 		Version:     1,
 		Metadata:    json.RawMessage(`{"seed":true}`),
