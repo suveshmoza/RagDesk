@@ -1,6 +1,7 @@
 'use client';
 
 import { RotateCwIcon } from 'lucide-react';
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 
 import { DocumentSheet } from '@/components/documents/document-sheet';
@@ -139,7 +140,8 @@ function DocumentsWorkspace() {
             role='alert'
             className='mx-5 mb-4 rounded-input bg-bad-bg px-3.5 py-3 text-bad'
           >
-            {errorText(loadError, 'Failed to load documents')}
+            <b className='font-semibold'>Couldn’t load documents.</b>{' '}
+            {errorText(loadError, 'Check your connection and try refresh.')}
           </p>
         ) : null}
         <div aria-live='polite'>
@@ -160,6 +162,19 @@ function DocumentsWorkspace() {
             onBrowse={() => fileInputRef.current?.click()}
           />
         </div>
+        {filter === 'failed' && docs.length > 0 ? (
+          <p className='border-t border-line px-5 py-3 text-sm text-mute'>
+            Failed rows usually need a retry after the embedding/LLM provider recovers. Open a row
+            to inspect stored text, or check{' '}
+            <Link
+              href='/dashboard'
+              className='font-semibold text-pri underline-offset-2 hover:underline'
+            >
+              Dashboard
+            </Link>{' '}
+            for query-side gaps.
+          </p>
+        ) : null}
       </Card>
       <DocumentSheet
         id={selectedId}

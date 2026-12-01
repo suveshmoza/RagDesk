@@ -37,17 +37,19 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     if (loading) return;
     if (!user) {
-      router.replace('/login?next=%2Fadmin%2Fdocuments');
+      const next = pathname.startsWith('/') && !pathname.startsWith('//') ? pathname : '/';
+      router.replace(`/login?next=${encodeURIComponent(next)}`);
       return;
     }
     if (user.role !== 'admin') {
       router.replace('/forbidden');
     }
-  }, [loading, user, router]);
+  }, [loading, user, router, pathname]);
 
   if (loading || !user || user.role !== 'admin') {
     return (

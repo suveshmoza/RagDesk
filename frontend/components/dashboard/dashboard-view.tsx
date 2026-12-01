@@ -5,9 +5,11 @@ import { useMemo, useRef, useState } from 'react';
 
 import { CompletionGauge } from '@/components/dashboard/components/completion-gauge';
 import { DrillDownDrawer } from '@/components/dashboard/components/drill-down-drawer';
+import { EvalPlaceholder } from '@/components/dashboard/components/eval-placeholder';
 import { FeedbackChart } from '@/components/dashboard/components/feedback-chart';
 import { GAPS_HEADING_ID, KnowledgeGaps } from '@/components/dashboard/components/knowledge-gaps';
 import { type DrillTopic, KpiCards } from '@/components/dashboard/components/kpi-cards';
+import { OpsLinks } from '@/components/dashboard/components/ops-links';
 import { OutcomeStrip } from '@/components/dashboard/components/outcome-strip';
 import { RangeMenu } from '@/components/dashboard/components/range-menu';
 import { RecommendationCard } from '@/components/dashboard/components/recommendation-card';
@@ -164,6 +166,7 @@ export function DashboardView() {
           <RecommendationCard
             volume={summary.data.query_volume}
             onBreakdown={(el) => openDrill('queries', el)}
+            onReviewGaps={() => jumpToGaps()}
             className='col-span-4 max-wide:col-span-12'
           />
           <KnowledgeGaps
@@ -176,6 +179,12 @@ export function DashboardView() {
             pageSize={GAP_PAGE_SIZE}
             onOffsetChange={setGapOffset}
           />
+          {isAdmin ? (
+            <>
+              <OpsLinks className='col-span-5 max-wide:col-span-12' />
+              <EvalPlaceholder className='col-span-7 max-wide:col-span-12' />
+            </>
+          ) : null}
         </div>
       ) : summary.isPending ? (
         <div

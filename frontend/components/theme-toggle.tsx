@@ -2,7 +2,7 @@
 
 import { MoonIcon, SunIcon } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -22,12 +22,29 @@ export function ThemeToggle({ className }: { className?: string }) {
   const { resolvedTheme, setTheme } = useTheme();
   const hydrated = useHydrated();
   const dark = hydrated && resolvedTheme === 'dark';
+  const fadeTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (fadeTimer.current != null) {
+        window.clearTimeout(fadeTimer.current);
+        fadeTimer.current = null;
+      }
+      document.documentElement.classList.remove('theme-transition');
+    };
+  }, []);
 
   function toggle() {
     const root = document.documentElement;
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       root.classList.add('theme-transition');
-      window.setTimeout(() => root.classList.remove('theme-transition'), CROSS_FADE_MS);
+      if (fadeTimer.current != null) {
+        window.clearTimeout(fadeTimer.current);
+      }
+      fadeTimer.current = window.setTimeout(() => {
+        root.classList.remove('theme-transition');
+        fadeTimer.current = null;
+      }, CROSS_FADE_MS);
     }
     setTheme(dark ? 'light' : 'dark');
   }

@@ -311,6 +311,24 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+
+  /*
+   * Theme cross-fade: colour only, in @layer base so Tailwind motion
+   * utilities (transition-[translate,opacity], etc.) still win. An
+   * earlier unlayered !important * rule stole those transitions and
+   * left Base UI stuck on data-starting-style (invisible sidebar).
+   */
+  @media (prefers-reduced-motion: no-preference) {
+    :where(
+      .theme-transition,
+      .theme-transition *,
+      .theme-transition *::before,
+      .theme-transition *::after
+    ) {
+      transition-property: background-color, color, border-color, box-shadow, fill, stroke;
+      transition-duration: 0.25s;
+    }
+  }
 }
 
 /* New document row: a highlight layer fades out behind the cell text. */
@@ -334,22 +352,6 @@
   pointer-events: none;
   background-color: var(--pri-soft);
   animation: row-flash 250ms cubic-bezier(0.23, 1, 0.32, 1) both;
-}
-
-/* 250ms colour cross-fade, applied by the theme toggle only while switching */
-@media (prefers-reduced-motion: no-preference) {
-  .theme-transition,
-  .theme-transition *,
-  .theme-transition *::before,
-  .theme-transition *::after {
-    transition:
-      background-color 0.25s,
-      color 0.25s,
-      border-color 0.25s,
-      box-shadow 0.25s,
-      fill 0.25s,
-      stroke 0.25s !important;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

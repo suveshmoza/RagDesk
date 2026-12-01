@@ -2,12 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 
-import {
-  ApiError,
-  streamQuery,
-  type QuerySSECitation,
-  type StreamQueryHandlers,
-} from '@/lib/api';
+import { ApiError, streamQuery, type QuerySSECitation, type StreamQueryHandlers } from '@/lib/api';
 
 export type StreamAsk = (question: string, handlers: StreamQueryHandlers) => Promise<void>;
 
