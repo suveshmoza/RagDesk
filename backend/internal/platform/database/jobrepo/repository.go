@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/pgconv"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres/sqlc"
 )
 
@@ -38,7 +38,7 @@ func (r *JobRepository) Enqueue(ctx context.Context, orgID, documentID uuid.UUID
 func (r *JobRepository) Claim(ctx context.Context, workerID string, leaseExpiresAt time.Time) (jobs.Job, error) {
 	row, err := r.queries.ClaimIngestionJob(ctx, sqlc.ClaimIngestionJobParams{
 		LockedBy:       new(workerID),
-		LeaseExpiresAt: pgtype.Timestamptz{Time: leaseExpiresAt.UTC(), Valid: true},
+		LeaseExpiresAt: pgconv.AsTimestamptz(leaseExpiresAt),
 	})
 	if err != nil {
 		return jobs.Job{}, mapErr(err)
@@ -50,7 +50,7 @@ func (r *JobRepository) RenewLease(ctx context.Context, jobID uuid.UUID, workerI
 	n, err := r.queries.RenewLease(ctx, sqlc.RenewLeaseParams{
 		ID:             jobID,
 		LockedBy:       new(workerID),
-		LeaseExpiresAt: pgtype.Timestamptz{Time: leaseExpiresAt.UTC(), Valid: true},
+		LeaseExpiresAt: pgconv.AsTimestamptz(leaseExpiresAt),
 	})
 	return affected(n, err)
 }
@@ -133,7 +133,7 @@ func toJob(row sqlc.IngestionJob) jobs.Job {
 		Operation:      jobs.Operation(row.Operation),
 		Status:         jobs.Status(row.Status),
 		LockedBy:       row.LockedBy,
-		LeaseExpiresAt: timePtr(row.LeaseExpiresAt),
+		LeaseExpiresAt: pgconv.TimePtr(row.LeaseExpiresAt),
 		AvailableAt:    row.AvailableAt,
 		AttemptCount:   int(row.AttemptCount),
 		MaxAttempts:    int(row.MaxAttempts),
@@ -142,14 +142,6 @@ func toJob(row sqlc.IngestionJob) jobs.Job {
 		CreatedAt:      row.CreatedAt,
 		UpdatedAt:      row.UpdatedAt,
 	}
-}
-
-func timePtr(ts pgtype.Timestamptz) *time.Time {
-	if !ts.Valid {
-		return nil
-	}
-	t := ts.Time
-	return &t
 }
 
 func affected(n int64, err error) error {

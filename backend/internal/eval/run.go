@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
 	"github.com/suveshmoza/ragdesk/backend/internal/query"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
@@ -267,7 +266,7 @@ func (r Runner) insertResult(ctx context.Context, runID, caseID, queryID uuid.UU
 	_, err := r.DB.InsertEvalResult(ctx, postgres.InsertEvalResultParams{
 		RunID:               runID,
 		CaseID:              caseID,
-		QueryID:             pgUUID(queryID),
+		QueryID:             postgres.AsUUID(queryID),
 		RetrievalPrecision:  rep.Precision,
 		RetrievalRecall:     rep.Recall,
 		ReciprocalRank:      rep.MRR,
@@ -347,13 +346,6 @@ func optionalString(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-func pgUUID(id uuid.UUID) pgtype.UUID {
-	if id == uuid.Nil {
-		return pgtype.UUID{}
-	}
-	return pgtype.UUID{Bytes: id, Valid: true}
 }
 
 func int32ptr(v int32) *int32 { return &v }

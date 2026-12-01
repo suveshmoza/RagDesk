@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres/sqlc"
 )
@@ -88,9 +87,9 @@ func (s *Store) ListDocumentsFiltered(ctx context.Context, orgID uuid.UUID, stat
 		Lim:    limit,
 	}
 	if createdBefore != nil {
-		arg.CreatedBefore = pgtype.Timestamptz{Time: createdBefore.UTC(), Valid: true}
+		arg.CreatedBefore = AsTimestamptz(*createdBefore)
 		// Nil UUID is the minimum; without an id cursor this matches created_at < T.
-		arg.IDBefore = pgtype.UUID{Bytes: uuid.Nil, Valid: true}
+		arg.IDBefore = AsUUID(uuid.Nil)
 	}
 	return mapped(s.q.ListDocumentsFiltered(ctx, arg))
 }

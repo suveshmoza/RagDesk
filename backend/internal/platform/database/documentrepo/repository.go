@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/suveshmoza/ragdesk/backend/internal/document"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/pgconv"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres/sqlc"
 )
 
@@ -86,8 +86,8 @@ func (r *DocumentRepository) ListDocuments(ctx context.Context, orgID uuid.UUID,
 		arg.Status = &status
 	}
 	if filter.CreatedBefore != nil {
-		arg.CreatedBefore = pgtype.Timestamptz{Time: filter.CreatedBefore.UTC(), Valid: true}
-		arg.IDBefore = pgtype.UUID{Bytes: uuid.Nil, Valid: true}
+		arg.CreatedBefore = pgconv.AsTimestamptz(*filter.CreatedBefore)
+		arg.IDBefore = pgconv.AsUUID(uuid.Nil)
 	}
 	rows, err := r.queries.ListDocumentsFiltered(ctx, arg)
 	if err != nil {

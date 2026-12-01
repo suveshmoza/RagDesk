@@ -131,5 +131,5 @@ func execAffected(n int64, err error) error {
 }
 
 func timestamptz(t time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: t, Valid: true}
+	return AsTimestamptz(t)
 }
