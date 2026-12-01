@@ -44,7 +44,7 @@ func (r *DocumentRepository) CreateDocument(ctx context.Context, newDoc document
 		Title:       newDoc.Title,
 		RawContent:  newDoc.RawContent,
 		ContentHash: newDoc.ContentHash,
-		Status:      status,
+		Status:      string(status),
 		Version:     version,
 		Metadata:    meta,
 	})
@@ -87,6 +87,7 @@ func (r *DocumentRepository) ListDocuments(ctx context.Context, orgID uuid.UUID,
 	}
 	if filter.CreatedBefore != nil {
 		arg.CreatedBefore = pgtype.Timestamptz{Time: filter.CreatedBefore.UTC(), Valid: true}
+		arg.IDBefore = pgtype.UUID{Bytes: uuid.Nil, Valid: true}
 	}
 	rows, err := r.queries.ListDocumentsFiltered(ctx, arg)
 	if err != nil {
@@ -111,12 +112,19 @@ func (r *DocumentRepository) ListDocumentsByOrg(ctx context.Context, orgID uuid.
 	return out, nil
 }
 
-func (r *DocumentRepository) UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, status string) error {
-	n, err := r.queries.UpdateDocumentStatus(ctx, sqlc.UpdateDocumentStatusParams{
+func (r *DocumentRepository) UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, status document.Status, from ...document.Status) error {
+	arg := sqlc.UpdateDocumentStatusParams{
 		OrgID:  orgID,
 		ID:     id,
-		Status: status,
-	})
+		Status: string(status),
+	}
+	if len(from) > 0 {
+		arg.FromStatuses = make([]string, len(from))
+		for i, s := range from {
+			arg.FromStatuses[i] = string(s)
+		}
+	}
+	n, err := r.queries.UpdateDocumentStatus(ctx, arg)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -153,7 +161,7 @@ func toDocument(row sqlc.Document) document.Document {
 		Title:       row.Title,
 		RawContent:  row.RawContent,
 		ContentHash: row.ContentHash,
-		Status:      row.Status,
+		Status:      document.Status(row.Status),
 		Version:     int(row.Version),
 		Metadata:    row.Metadata,
 		CreatedAt:   row.CreatedAt,

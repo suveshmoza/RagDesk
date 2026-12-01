@@ -46,7 +46,7 @@ func publicDocument(doc Document, includeContent bool) documentResponse {
 		OrgID:       doc.OrgID,
 		Title:       doc.Title,
 		SourceType:  doc.SourceType,
-		Status:      doc.Status,
+		Status:      string(doc.Status),
 		Version:     doc.Version,
 		ContentHash: doc.ContentHash,
 		CreatedAt:   doc.CreatedAt.UTC().Format(time.RFC3339Nano),

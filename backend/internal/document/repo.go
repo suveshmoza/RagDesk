@@ -24,6 +24,7 @@ type Repository interface {
 	GetDocumentByContentHash(ctx context.Context, orgID uuid.UUID, contentHash string) (Document, error)
 	ListDocumentsByOrg(ctx context.Context, orgID uuid.UUID) ([]Document, error)
 	ListDocuments(ctx context.Context, orgID uuid.UUID, filter ListFilter) ([]Document, error)
-	UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, status string) error
+	// UpdateDocumentStatus sets status. When from is non-empty the write is CAS.
+	UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, status Status, from ...Status) error
 	DeleteDocument(ctx context.Context, orgID, id uuid.UUID) error
 }

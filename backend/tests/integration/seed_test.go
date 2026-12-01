@@ -69,5 +69,5 @@ func TestSeedIdempotent(t *testing.T) {
 
 func seedDeps(s *postgres.Store) (seed.OrgLookup, *document.Service) {
 	q := s.Queries()
-	return authrepo.NewRepository(q), document.NewService(documentrepo.NewDocumentRepository(q), document.JobsFrom(s.Jobs()))
+	return authrepo.NewRepository(q), document.NewService(documentrepo.NewDocumentRepository(q), document.JobsFrom(s.Jobs())).WithTx(documentrepo.NewTxRunner(s))
 }

@@ -51,7 +51,8 @@ func newRouteHandlers(cfg config.Config, log *slog.Logger, db *postgres.Store, p
 	out.sessions = auth.NewService(authrepo.NewRepository(queries))
 	out.auth = auth.NewHandler(out.sessions, cookies)
 	out.document = document.NewDocumentHandler(
-		document.NewService(documentrepo.NewDocumentRepository(queries), document.JobsFrom(db.Jobs())),
+		document.NewService(documentrepo.NewDocumentRepository(queries), document.JobsFrom(db.Jobs())).
+			WithTx(documentrepo.NewTxRunner(db)),
 		cfg.HTTP.MaxUploadBytes,
 	)
 	out.feedback = feedback.NewFeedbackHandler(feedback.NewService(feedbackrepo.NewFeedbackRepository(queries)))

@@ -130,7 +130,7 @@ func (h *DocumentHandler) CreateDocument(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusAccepted, acceptedDocumentResponse{
 		DocumentID: result.Document.ID,
 		JobID:      result.JobID,
-		Status:     result.Document.Status,
+		Status:     string(result.Document.Status),
 	})
 }
 
@@ -260,7 +260,7 @@ func (h *DocumentHandler) RetryDocument(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusAccepted, acceptedDocumentResponse{
 		DocumentID: result.Document.ID,
 		JobID:      result.JobID,
-		Status:     result.Document.Status,
+		Status:     string(result.Document.Status),
 	})
 }
 

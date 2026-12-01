@@ -55,7 +55,8 @@ func run() error {
 
 	store := postgres.NewStore(pool)
 	queries := store.Queries()
-	docs := document.NewService(documentrepo.NewDocumentRepository(queries), document.JobsFrom(store.Jobs()))
+	docs := document.NewService(documentrepo.NewDocumentRepository(queries), document.JobsFrom(store.Jobs())).
+		WithTx(documentrepo.NewTxRunner(store))
 	orgs := authrepo.NewRepository(queries)
 
 	res, err := seed.Run(runCtx, orgs, docs, seed.Options{

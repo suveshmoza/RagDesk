@@ -30,13 +30,34 @@ type Jobs interface {
 	Latest(ctx context.Context, orgID, documentID uuid.UUID) (JobSummary, error)
 }
 
+// TxRunner runs fn with a Repository and Jobs that share one database
+// transaction. fn returning an error rolls the transaction back.
+type TxRunner interface {
+	InTx(ctx context.Context, fn func(Repository, Jobs) error) error
+}
+
 type Service struct {
 	repo Repository
 	jobs Jobs
+	tx   TxRunner
 }
 
 func NewService(repo Repository, jobs Jobs) *Service {
 	return &Service{repo: repo, jobs: jobs}
+}
+
+// WithTx makes status writes and enqueues atomic. Without a runner the
+// service issues them as separate calls (fakes, tests).
+func (s *Service) WithTx(tx TxRunner) *Service {
+	s.tx = tx
+	return s
+}
+
+func (s *Service) inTx(ctx context.Context, fn func(Repository, Jobs) error) error {
+	if s.tx == nil {
+		return fn(s.repo, s.jobs)
+	}
+	return s.tx.InTx(ctx, fn)
 }
 
 type CreateResult struct {
@@ -93,8 +114,24 @@ func (s *Service) ImportSeed(ctx context.Context, orgID uuid.UUID, title, canoni
 }
 
 func (s *Service) createAndEnqueue(ctx context.Context, in NewDocument) (CreateResult, error) {
-	doc, err := s.repo.CreateDocument(ctx, in)
+	if s.jobs == nil {
+		return CreateResult{}, errors.New("index queue unavailable")
+	}
+	var out CreateResult
+	err := s.inTx(ctx, func(repo Repository, jobs Jobs) error {
+		doc, err := repo.CreateDocument(ctx, in)
+		if err != nil {
+			return err
+		}
+		jobID, err := jobs.EnqueueIndex(ctx, in.OrgID, doc.ID)
+		if err != nil {
+			return err
+		}
+		out = CreateResult{Document: doc, JobID: jobID}
+		return nil
+	})
 	if errors.Is(err, ErrDocumentAlreadyExists) {
+		// Look up outside the aborted transaction.
 		existing, lookupErr := s.repo.GetDocumentByContentHash(ctx, in.OrgID, in.ContentHash)
 		if lookupErr != nil {
 			return CreateResult{}, lookupErr
@@ -104,54 +141,57 @@ func (s *Service) createAndEnqueue(ctx context.Context, in NewDocument) (CreateR
 	if err != nil {
 		return CreateResult{}, err
 	}
-	if s.jobs == nil {
-		return CreateResult{}, errors.New("index queue unavailable")
-	}
-	jobID, err := s.jobs.EnqueueIndex(ctx, in.OrgID, doc.ID)
-	if err != nil {
-		return CreateResult{}, err
-	}
-	return CreateResult{Document: doc, JobID: jobID}, nil
+	return out, nil
 }
 
-// DeleteDocument marks the document deleting and enqueues a delete job.
-// The status write and the enqueue are separate calls. A later delete
-// enqueues again when the document is already deleting and no delete job is active.
+// DeleteDocument marks the document deleting and enqueues a delete job in one
+// transaction when a TxRunner is set. A later delete enqueues again when the
+// document is already deleting and no delete job is active.
 func (s *Service) DeleteDocument(ctx context.Context, orgID, id uuid.UUID) (DeleteResult, error) {
 	if s.jobs == nil {
 		return DeleteResult{}, errors.New("job queue unavailable")
 	}
-	doc, err := s.repo.GetDocumentByID(ctx, orgID, id)
+	var out DeleteResult
+	err := s.inTx(ctx, func(repo Repository, jobs Jobs) error {
+		doc, err := repo.GetDocumentByID(ctx, orgID, id)
+		if err != nil {
+			return err
+		}
+		if doc.Status == StatusDeleting {
+			out, err = reuseOrEnqueueDelete(ctx, jobs, orgID, id)
+			return err
+		}
+		if err := repo.UpdateDocumentStatus(ctx, orgID, id, StatusDeleting,
+			StatusPending, StatusIndexing, StatusReady, StatusFailed); err != nil {
+			return err
+		}
+		jobID, err := jobs.EnqueueDelete(ctx, orgID, id)
+		if err != nil {
+			return err
+		}
+		out = DeleteResult{DocumentID: id, JobID: jobID}
+		return nil
+	})
 	if err != nil {
 		return DeleteResult{}, err
 	}
-	if doc.Status == StatusDeleting {
-		return s.reuseOrEnqueueDelete(ctx, orgID, id)
-	}
-	if err := s.repo.UpdateDocumentStatus(ctx, orgID, id, StatusDeleting); err != nil {
-		return DeleteResult{}, err
-	}
-	jobID, err := s.jobs.EnqueueDelete(ctx, orgID, id)
-	if err != nil {
-		return DeleteResult{}, err
-	}
-	return DeleteResult{DocumentID: id, JobID: jobID}, nil
+	return out, nil
 }
 
-func (s *Service) reuseOrEnqueueDelete(ctx context.Context, orgID, id uuid.UUID) (DeleteResult, error) {
-	active, err := s.jobs.CountActive(ctx, orgID, id, operationDelete)
+func reuseOrEnqueueDelete(ctx context.Context, jobs Jobs, orgID, id uuid.UUID) (DeleteResult, error) {
+	active, err := jobs.CountActive(ctx, orgID, id, operationDelete)
 	if err != nil {
 		return DeleteResult{}, err
 	}
 	if active > 0 {
 		out := DeleteResult{DocumentID: id}
-		latest, err := s.jobs.Latest(ctx, orgID, id)
+		latest, err := jobs.Latest(ctx, orgID, id)
 		if err == nil && latest.Operation == operationDelete {
 			out.JobID = latest.ID
 		}
 		return out, nil
 	}
-	jobID, err := s.jobs.EnqueueDelete(ctx, orgID, id)
+	jobID, err := jobs.EnqueueDelete(ctx, orgID, id)
 	if err != nil {
 		return DeleteResult{}, err
 	}
@@ -164,29 +204,37 @@ func (s *Service) RetryDocument(ctx context.Context, orgID, id uuid.UUID) (Creat
 	if s.jobs == nil {
 		return CreateResult{}, errors.New("job queue unavailable")
 	}
-	doc, err := s.repo.GetDocumentByID(ctx, orgID, id)
+	var out CreateResult
+	err := s.inTx(ctx, func(repo Repository, jobs Jobs) error {
+		doc, err := repo.GetDocumentByID(ctx, orgID, id)
+		if err != nil {
+			return err
+		}
+		if doc.Status == StatusDeleting {
+			return ErrRetryNotAllowed
+		}
+		if doc.Status != StatusFailed {
+			latest, latestErr := jobs.Latest(ctx, orgID, id)
+			if latestErr != nil && !errors.Is(latestErr, ErrJobNotFound) {
+				return latestErr
+			}
+			if latestErr != nil || latest.Status != jobStatusDead {
+				return ErrRetryNotAllowed
+			}
+		}
+		if err := repo.UpdateDocumentStatus(ctx, orgID, id, StatusPending, StatusFailed, StatusReady, StatusIndexing); err != nil {
+			return err
+		}
+		jobID, err := jobs.EnqueueIndex(ctx, orgID, id)
+		if err != nil {
+			return err
+		}
+		doc.Status = StatusPending
+		out = CreateResult{Document: doc, JobID: jobID}
+		return nil
+	})
 	if err != nil {
 		return CreateResult{}, err
 	}
-	if doc.Status == StatusDeleting {
-		return CreateResult{}, ErrRetryNotAllowed
-	}
-	if doc.Status != StatusFailed {
-		latest, latestErr := s.jobs.Latest(ctx, orgID, id)
-		if latestErr != nil && !errors.Is(latestErr, ErrJobNotFound) {
-			return CreateResult{}, latestErr
-		}
-		if latestErr != nil || latest.Status != jobStatusDead {
-			return CreateResult{}, ErrRetryNotAllowed
-		}
-	}
-	if err := s.repo.UpdateDocumentStatus(ctx, orgID, id, StatusPending); err != nil {
-		return CreateResult{}, err
-	}
-	jobID, err := s.jobs.EnqueueIndex(ctx, orgID, id)
-	if err != nil {
-		return CreateResult{}, err
-	}
-	doc.Status = StatusPending
-	return CreateResult{Document: doc, JobID: jobID}, nil
+	return out, nil
 }

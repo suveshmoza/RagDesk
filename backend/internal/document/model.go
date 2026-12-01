@@ -11,22 +11,28 @@ const (
 	SourceUpload = "upload"
 	SourceURL    = "url"
 	SourceSeed   = "seed"
+)
 
-	StatusPending  = "pending"
-	StatusIndexing = "indexing"
-	StatusReady    = "ready"
-	StatusFailed   = "failed"
-	StatusDeleting = "deleting"
+type Status string
+
+const (
+	StatusPending  Status = "pending"
+	StatusIndexing Status = "indexing"
+	StatusReady    Status = "ready"
+	StatusFailed   Status = "failed"
+	StatusDeleting Status = "deleting"
 )
 
 func ValidStatus(status string) bool {
-	switch status {
+	switch Status(status) {
 	case StatusPending, StatusIndexing, StatusReady, StatusFailed, StatusDeleting:
 		return true
 	default:
 		return false
 	}
 }
+
+func (s Status) String() string { return string(s) }
 
 type NewDocument struct {
 	OrgID       uuid.UUID
@@ -35,7 +41,7 @@ type NewDocument struct {
 	Title       string
 	RawContent  string
 	ContentHash string
-	Status      string
+	Status      Status
 	Version     int32
 	Metadata    json.RawMessage
 }
@@ -48,7 +54,7 @@ type Document struct {
 	Title       string
 	RawContent  string
 	ContentHash string
-	Status      string
+	Status      Status
 	Version     int
 	Metadata    json.RawMessage
 	CreatedAt   time.Time
