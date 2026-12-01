@@ -80,7 +80,7 @@ func (c *Client) Generate(ctx context.Context, req llm.GenerateRequest) (llm.Gen
 	if err != nil {
 		return llm.GenerateResult{}, providers.Unavailable(err)
 	}
-	if err := providers.FromHTTPStatus(res.StatusCode); err != nil {
+	if err := providers.FromHTTPResponse(res); err != nil {
 		return llm.GenerateResult{}, err
 	}
 
@@ -118,7 +118,7 @@ func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan ll
 	if err != nil {
 		return nil, mapTransportErr(err)
 	}
-	if err := providers.FromHTTPStatus(res.StatusCode); err != nil {
+	if err := providers.FromHTTPResponse(res); err != nil {
 		res.Body.Close()
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 type Kind uint8
@@ -22,9 +23,10 @@ const (
 const KindCancelled = KindCanceled
 
 type Error struct {
-	Kind Kind
-	Msg  string
-	Err  error
+	Kind       Kind
+	Msg        string
+	Err        error
+	RetryAfter time.Duration // set from Retry-After on 429; zero means unknown
 }
 
 func (e *Error) Error() string {
@@ -54,6 +56,15 @@ func Retryable(err error) bool {
 	default:
 		return false
 	}
+}
+
+// RetryAfterOf returns the suggested wait from a rate-limit error, or 0.
+func RetryAfterOf(err error) time.Duration {
+	var providerErr *Error
+	if errors.As(err, &providerErr) {
+		return providerErr.RetryAfter
+	}
+	return 0
 }
 
 func KindOf(err error) Kind {

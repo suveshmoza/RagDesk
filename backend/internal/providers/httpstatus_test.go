@@ -1,7 +1,9 @@
 package providers_test
 
 import (
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 )
@@ -42,5 +44,32 @@ func TestFromHTTPStatusSuccess(t *testing.T) {
 		if err := providers.FromHTTPStatus(code); err != nil {
 			t.Errorf("status %d: err = %v, want nil", code, err)
 		}
+	}
+}
+
+func TestFromHTTPResponseRetryAfter(t *testing.T) {
+	res := &http.Response{
+		StatusCode: http.StatusTooManyRequests,
+		Header:     http.Header{"Retry-After": []string{"7"}},
+	}
+	err := providers.FromHTTPResponse(res)
+	if providers.KindOf(err) != providers.KindRateLimit {
+		t.Fatalf("kind=%v", providers.KindOf(err))
+	}
+	if got := providers.RetryAfterOf(err); got != 7*time.Second {
+		t.Fatalf("RetryAfter=%v want 7s", got)
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	d, ok := providers.ParseRetryAfter("12")
+	if !ok || d != 12*time.Second {
+		t.Fatalf("delta: %v %v", d, ok)
+	}
+	if _, ok := providers.ParseRetryAfter(""); ok {
+		t.Fatal("empty should fail")
+	}
+	if _, ok := providers.ParseRetryAfter("nope"); ok {
+		t.Fatal("junk should fail")
 	}
 }

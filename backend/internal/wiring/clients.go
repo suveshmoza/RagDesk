@@ -47,7 +47,8 @@ func NewEmbeddingClient(cfg config.Config) (embedding.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return embedding.Traced(client), nil
+	// traced → retry → adapter
+	return embedding.Traced(embedding.WithRetry(client, providers.DefaultRetry)), nil
 }
 
 // NewVectorStore builds the configured vector.Store.
@@ -93,7 +94,8 @@ func NewLLMClient(cfg config.Config) (llm.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return llm.Traced(client), nil
+	// traced → retry (Generate only) → adapter
+	return llm.Traced(llm.WithRetry(client, providers.DefaultRetry)), nil
 }
 
 func init() {

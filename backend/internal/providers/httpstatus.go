@@ -3,6 +3,9 @@ package providers
 import (
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // FromHTTPStatus maps an upstream provider HTTP status code to a provider error.
@@ -34,4 +37,44 @@ func FromHTTPStatus(code int) error {
 	default:
 		return Unavailable(cause)
 	}
+}
+
+// FromHTTPResponse maps status via FromHTTPStatus and, for 429, attaches Retry-After.
+func FromHTTPResponse(res *http.Response) error {
+	if res == nil {
+		return Unavailable(fmt.Errorf("nil http response"))
+	}
+	err := FromHTTPStatus(res.StatusCode)
+	if err == nil {
+		return nil
+	}
+	if pe, ok := err.(*Error); ok && pe.Kind == KindRateLimit {
+		if d, ok := ParseRetryAfter(res.Header.Get("Retry-After")); ok {
+			pe.RetryAfter = d
+		}
+	}
+	return err
+}
+
+// ParseRetryAfter parses an HTTP Retry-After value (delta-seconds or HTTP-date).
+// Returns false when the header is empty or unparseable.
+func ParseRetryAfter(raw string) (time.Duration, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(raw); err == nil {
+		if secs < 0 {
+			return 0, false
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	if t, err := http.ParseTime(raw); err == nil {
+		d := time.Until(t)
+		if d < 0 {
+			return 0, true
+		}
+		return d, true
+	}
+	return 0, false
 }

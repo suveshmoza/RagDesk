@@ -127,7 +127,7 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 	if err != nil {
 		return nil, providers.Unavailable(err)
 	}
-	if err := providers.FromHTTPStatus(res.StatusCode); err != nil {
+	if err := providers.FromHTTPResponse(res); err != nil {
 		return nil, err
 	}
 
