@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
 	"github.com/suveshmoza/ragdesk/backend/internal/content"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/httpx"
 )
 
 type DocumentHandler struct {
@@ -26,85 +27,68 @@ func NewDocumentHandler(service *Service, maxUploadBytes int64) *DocumentHandler
 }
 
 // GET /api/v1/documents/{id}
-func (h *DocumentHandler) GetDocument(w http.ResponseWriter, r *http.Request) {
+func (h *DocumentHandler) GetDocument(w http.ResponseWriter, r *http.Request) error {
 	authCtx, ok := auth.ContextFromRequest(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
+		return httpx.ErrUnauthorized
 	}
 
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 
 	doc, err := h.service.GetDocumentByID(r.Context(), authCtx.OrgID, id)
 	if err != nil {
-		if errors.Is(err, ErrDocumentNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return mapDocErr(err)
 	}
 
 	includeContent := r.URL.Query().Get("include_content") == "1"
 	if includeContent && authCtx.Role != auth.RoleAdmin {
-		writeError(w, http.StatusForbidden, "forbidden")
-		return
+		return &httpx.Error{Status: http.StatusForbidden, Message: "forbidden"}
 	}
 
-	writeJSON(w, http.StatusOK, publicDocument(doc, includeContent))
+	return writeJSON(w, http.StatusOK, publicDocument(doc, includeContent))
 }
 
 // POST /api/v1/admin/documents
-func (h *DocumentHandler) CreateDocument(w http.ResponseWriter, r *http.Request) {
+func (h *DocumentHandler) CreateDocument(w http.ResponseWriter, r *http.Request) error {
 	authCtx, ok := auth.ContextFromRequest(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
+		return httpx.ErrUnauthorized
 	}
 
 	if err := r.ParseMultipartForm(h.maxUploadBytes + (1 << 20)); err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 	defer file.Close()
 
 	if hdr.Size > 0 && hdr.Size > h.maxUploadBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "payload too large")
-		return
+		return httpx.ErrPayloadTooLarge
 	}
 	if !allowedUpload(hdr.Filename, hdr.Header.Get("Content-Type")) {
-		writeError(w, http.StatusUnsupportedMediaType, "unsupported media type")
-		return
+		return &httpx.Error{Status: http.StatusUnsupportedMediaType, Message: "unsupported media type"}
 	}
 
 	limited := io.LimitReader(file, h.maxUploadBytes+1)
 	raw, err := io.ReadAll(limited)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return err
 	}
 	if int64(len(raw)) > h.maxUploadBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "payload too large")
-		return
+		return httpx.ErrPayloadTooLarge
 	}
 	if len(raw) == 0 || !utf8.Valid(raw) {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 
 	canonical, err := content.CanonicalForHash(raw)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 	title := strings.TrimSpace(r.FormValue("title"))
 	if title == "" {
@@ -117,17 +101,17 @@ func (h *DocumentHandler) CreateDocument(w http.ResponseWriter, r *http.Request)
 	result, err := h.service.CreateDocument(r.Context(), authCtx.OrgID, title, canonical)
 	if err != nil {
 		if dup, ok := errors.AsType[*DuplicateError](err); ok {
-			writeJSON(w, http.StatusConflict, errorResponse{
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			return json.NewEncoder(w).Encode(errorResponse{
 				Error:      "conflict",
 				DocumentID: &dup.DocumentID,
 			})
-			return
 		}
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return err
 	}
 
-	writeJSON(w, http.StatusAccepted, acceptedDocumentResponse{
+	return writeJSON(w, http.StatusAccepted, acceptedDocumentResponse{
 		DocumentID: result.Document.ID,
 		JobID:      result.JobID,
 		Status:     string(result.Document.Status),
@@ -137,23 +121,20 @@ func (h *DocumentHandler) CreateDocument(w http.ResponseWriter, r *http.Request)
 var errBadListQuery = errors.New("bad list query")
 
 // GET /api/v1/admin/documents
-func (h *DocumentHandler) ListDocuments(w http.ResponseWriter, r *http.Request) {
+func (h *DocumentHandler) ListDocuments(w http.ResponseWriter, r *http.Request) error {
 	authCtx, ok := auth.ContextFromRequest(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
+		return httpx.ErrUnauthorized
 	}
 
 	filter, err := listFilterFromQuery(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 
 	docs, err := h.service.ListDocuments(r.Context(), authCtx.OrgID, filter)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return err
 	}
 
 	items := make([]documentResponse, 0, len(docs))
@@ -166,7 +147,7 @@ func (h *DocumentHandler) ListDocuments(w http.ResponseWriter, r *http.Request) 
 	if len(docs) == filter.Limit && nextCursor != "" {
 		body.NextCursor = nextCursor
 	}
-	writeJSON(w, http.StatusOK, body)
+	return writeJSON(w, http.StatusOK, body)
 }
 
 func listFilterFromQuery(r *http.Request) (ListFilter, error) {
@@ -199,69 +180,62 @@ func listFilterFromQuery(r *http.Request) (ListFilter, error) {
 }
 
 // DELETE /api/v1/admin/documents/{id}
-func (h *DocumentHandler) DeleteDocument(w http.ResponseWriter, r *http.Request) {
+func (h *DocumentHandler) DeleteDocument(w http.ResponseWriter, r *http.Request) error {
 	authCtx, ok := auth.ContextFromRequest(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
+		return httpx.ErrUnauthorized
 	}
 
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 
 	result, err := h.service.DeleteDocument(r.Context(), authCtx.OrgID, id)
 	if err != nil {
-		if errors.Is(err, ErrDocumentNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return mapDocErr(err)
 	}
 
 	body := deleteDocumentResponse{DocumentID: result.DocumentID}
 	if result.JobID != uuid.Nil {
 		body.JobID = &result.JobID
 	}
-	writeJSON(w, http.StatusAccepted, body)
+	return writeJSON(w, http.StatusAccepted, body)
 }
 
 // POST /api/v1/admin/documents/{id}/retry
-func (h *DocumentHandler) RetryDocument(w http.ResponseWriter, r *http.Request) {
+func (h *DocumentHandler) RetryDocument(w http.ResponseWriter, r *http.Request) error {
 	authCtx, ok := auth.ContextFromRequest(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
+		return httpx.ErrUnauthorized
 	}
 
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 
 	result, err := h.service.RetryDocument(r.Context(), authCtx.OrgID, id)
 	if err != nil {
-		if errors.Is(err, ErrDocumentNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
-			return
-		}
-		if errors.Is(err, ErrRetryNotAllowed) {
-			writeError(w, http.StatusConflict, "conflict")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return mapDocErr(err)
 	}
 
-	writeJSON(w, http.StatusAccepted, acceptedDocumentResponse{
+	return writeJSON(w, http.StatusAccepted, acceptedDocumentResponse{
 		DocumentID: result.Document.ID,
 		JobID:      result.JobID,
 		Status:     string(result.Document.Status),
 	})
+}
+
+func mapDocErr(err error) error {
+	switch {
+	case errors.Is(err, ErrDocumentNotFound):
+		return httpx.ErrNotFound
+	case errors.Is(err, ErrRetryNotAllowed):
+		return httpx.ErrConflict
+	default:
+		return err
+	}
 }
 
 func allowedUpload(filename, contentType string) bool {
@@ -283,12 +257,8 @@ func allowedUpload(filename, contentType string) bool {
 	}
 }
 
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, errorResponse{Error: message})
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
+func writeJSON(w http.ResponseWriter, status int, body any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	return json.NewEncoder(w).Encode(body)
 }

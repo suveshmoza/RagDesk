@@ -3,11 +3,11 @@ package feedback
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/httpx"
 )
 
 type FeedbackHandler struct {
@@ -18,27 +18,22 @@ func NewFeedbackHandler(service *Service) *FeedbackHandler {
 	return &FeedbackHandler{service: service}
 }
 
-// PUT /api/v1/queries/{id}/feedback
+// UpsertFeedback handles PUT /api/v1/queries/{id}/feedback.
 // The route applies the rate limit, Authenticate, and CSRF.
-func (h *FeedbackHandler) UpsertFeedback(w http.ResponseWriter, r *http.Request) {
+func (h *FeedbackHandler) UpsertFeedback(w http.ResponseWriter, r *http.Request) error {
 	authCtx, ok := auth.ContextFromRequest(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
+		return httpx.ErrUnauthorized
 	}
 
 	queryID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 
-	var body upsertRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+	body, err := httpx.DecodeJSON[upsertRequest](w, r, 1<<16)
+	if err != nil {
+		return err
 	}
 
 	comment := ""
@@ -53,31 +48,25 @@ func (h *FeedbackHandler) UpsertFeedback(w http.ResponseWriter, r *http.Request)
 		Comment: comment,
 	})
 	if err != nil {
-		if errors.Is(err, ErrMalformed) {
-			writeError(w, http.StatusBadRequest, "malformed request")
-			return
-		}
-		if errors.Is(err, ErrQueryNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return mapUpsertErr(err)
 	}
 
 	out := feedbackResponse{QueryID: fb.QueryID, Rating: fb.Rating}
 	if fb.Comment != "" {
 		out.Comment = &fb.Comment
 	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, errorResponse{Error: message})
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	w.WriteHeader(http.StatusOK)
+	return json.NewEncoder(w).Encode(out)
+}
+
+func mapUpsertErr(err error) error {
+	switch {
+	case errors.Is(err, ErrMalformed):
+		return httpx.ErrBadJSON
+	case errors.Is(err, ErrQueryNotFound):
+		return httpx.ErrNotFound
+	default:
+		return err
+	}
 }

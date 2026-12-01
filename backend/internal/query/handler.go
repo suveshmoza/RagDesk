@@ -1,12 +1,11 @@
 package query
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/httpx"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/sse"
 )
@@ -41,24 +40,19 @@ func NewQueryHandler(cfg HandlerConfig) *QueryHandler {
 }
 
 // POST /api/v1/queries
-func (h *QueryHandler) CreateQuery(w http.ResponseWriter, r *http.Request) {
+func (h *QueryHandler) CreateQuery(w http.ResponseWriter, r *http.Request) error {
 	authCtx, ok := auth.ContextFromRequest(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
+		return httpx.ErrUnauthorized
 	}
 
-	var body createQueryRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+	body, err := httpx.DecodeJSON[createQueryRequest](w, r, 1<<20)
+	if err != nil {
+		return err
 	}
 	question, err := retrieval.ValidateQuestion(body.Question, h.maxQuestionChars)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return
+		return httpx.ErrBadJSON
 	}
 
 	in := RunInput{
@@ -72,33 +66,20 @@ func (h *QueryHandler) CreateQuery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	q, err := h.service.Start(r.Context(), in)
-
 	if err != nil {
 		if errors.Is(err, ErrPipelineUnavailable) {
-			writeError(w, http.StatusServiceUnavailable, "query pipeline unavailable")
-			return
+			return httpx.ErrUnavailable
 		}
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return err
 	}
 
 	sink, err := sse.NewSSEWriter(w)
 	if err != nil {
 		h.service.Abort(r.Context(), q)
-		writeError(w, http.StatusInternalServerError, "streaming unsupported")
-		return
+		return &httpx.Error{Status: http.StatusInternalServerError, Message: "streaming unsupported", Err: err}
 	}
 	stop := sink.StartHeartbeat(r.Context(), sse.DefaultHeartbeat)
 	defer stop()
 	h.service.Stream(r.Context(), q, in, sink)
-}
-
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, errorResponse{Error: message})
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	return nil
 }

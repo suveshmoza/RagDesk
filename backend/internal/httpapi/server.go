@@ -14,6 +14,7 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/httpx"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
@@ -42,20 +43,20 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
 	mux.HandleFunc("GET /health/ready", handleReady(cfg, checkDB))
-	mux.Handle("POST /api/v1/auth/login", rateLimitByIP(loginLimiter, trustedProxies, http.HandlerFunc(h.auth.Login)))
-	mux.Handle("GET /api/v1/auth/me", Authenticate(sessions, RequireAuth(http.HandlerFunc(h.auth.Me))))
-	mux.Handle("POST /api/v1/auth/logout", Authenticate(sessions, requireCSRFWhenAuthed(http.HandlerFunc(h.auth.Logout))))
+	mux.Handle("POST /api/v1/auth/login", rateLimitByIP(loginLimiter, trustedProxies, httpx.Serve(h.auth.Login)))
+	mux.Handle("GET /api/v1/auth/me", Authenticate(sessions, RequireAuth(httpx.Serve(h.auth.Me))))
+	mux.Handle("POST /api/v1/auth/logout", Authenticate(sessions, requireCSRFWhenAuthed(httpx.Serve(h.auth.Logout))))
 	mux.Handle("GET /api/v1/admin/ping", Authenticate(sessions, RequireAuth(RequireRole(auth.RoleAdmin)(handleAdminPing()))))
-	mux.Handle("GET /api/v1/documents/{id}", Authenticate(sessions, RequireAuth(http.HandlerFunc(h.document.GetDocument))))
-	mux.Handle("POST /api/v1/admin/documents", adminMutatingStack(sessions, rateLimitByIP(uploadLimiter, trustedProxies, http.HandlerFunc(h.document.CreateDocument))))
-	mux.Handle("GET /api/v1/admin/documents", adminStack(sessions, http.HandlerFunc(h.document.ListDocuments)))
-	mux.Handle("DELETE /api/v1/admin/documents/{id}", adminMutatingStack(sessions, http.HandlerFunc(h.document.DeleteDocument)))
-	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(sessions, http.HandlerFunc(h.document.RetryDocument)))
-	mux.Handle("POST /api/v1/queries", authMutatingStack(sessions, rateLimitByUser(queryLimiter, http.HandlerFunc(h.query.CreateQuery))))
-	mux.Handle("PUT /api/v1/queries/{id}/feedback", authMutatingStack(sessions, rateLimitByUser(feedbackLimiter, http.HandlerFunc(h.feedback.UpsertFeedback))))
-	mux.Handle("GET /api/v1/dashboard/summary", authStack(sessions, http.HandlerFunc(h.dashboard.Summary)))
-	mux.Handle("GET /api/v1/dashboard/feedback-series", authStack(sessions, http.HandlerFunc(h.dashboard.FeedbackSeries)))
-	mux.Handle("GET /api/v1/dashboard/knowledge-gaps", authStack(sessions, http.HandlerFunc(h.dashboard.KnowledgeGaps)))
+	mux.Handle("GET /api/v1/documents/{id}", Authenticate(sessions, RequireAuth(httpx.Serve(h.document.GetDocument))))
+	mux.Handle("POST /api/v1/admin/documents", adminMutatingStack(sessions, rateLimitByIP(uploadLimiter, trustedProxies, httpx.Serve(h.document.CreateDocument))))
+	mux.Handle("GET /api/v1/admin/documents", adminStack(sessions, httpx.Serve(h.document.ListDocuments)))
+	mux.Handle("DELETE /api/v1/admin/documents/{id}", adminMutatingStack(sessions, httpx.Serve(h.document.DeleteDocument)))
+	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(sessions, httpx.Serve(h.document.RetryDocument)))
+	mux.Handle("POST /api/v1/queries", authMutatingStack(sessions, rateLimitByUser(queryLimiter, httpx.Serve(h.query.CreateQuery))))
+	mux.Handle("PUT /api/v1/queries/{id}/feedback", authMutatingStack(sessions, rateLimitByUser(feedbackLimiter, httpx.Serve(h.feedback.UpsertFeedback))))
+	mux.Handle("GET /api/v1/dashboard/summary", authStack(sessions, httpx.Serve(h.dashboard.Summary)))
+	mux.Handle("GET /api/v1/dashboard/feedback-series", authStack(sessions, httpx.Serve(h.dashboard.FeedbackSeries)))
+	mux.Handle("GET /api/v1/dashboard/knowledge-gaps", authStack(sessions, httpx.Serve(h.dashboard.KnowledgeGaps)))
 	return requestIDMiddleware(log, mux)
 }
 

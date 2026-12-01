@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/httpx"
 )
 
 type Handler struct {
@@ -26,38 +27,34 @@ func NewHandler(service *Service, cookieOpts CookieOptions) *Handler {
 // func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {}
 
 // POST /api/v1/auth/login
-func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-
-	var input LoginInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "malformed request"})
-		return
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
+	body, err := httpx.DecodeJSON[LoginInput](w, r, 16<<10)
+	if err != nil {
+		return err
 	}
-	if strings.TrimSpace(input.OrgSlug) == "" || strings.TrimSpace(input.Email) == "" || input.Password == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "malformed request"})
-		return
+	if strings.TrimSpace(body.OrgSlug) == "" || strings.TrimSpace(body.Email) == "" || body.Password == "" {
+		return httpx.ErrBadJSON
 	}
 	if h == nil || h.service == nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error"})
-		return
+		return &httpx.Error{Status: http.StatusInternalServerError, Message: "internal error"}
 	}
 
-	result, err := h.service.Login(r.Context(), input)
+	result, err := h.service.Login(r.Context(), body)
 	if err != nil {
-		writeLoginErr(w, err)
-		return
+		return mapLoginErr(err)
 	}
 
 	SetSessionCookie(w, result.RawToken, result.Expires, h.cookies)
 	SetCSRFCookie(w, result.CSRFToken, result.Expires, h.cookies)
-	writeJSON(w, http.StatusOK, map[string]any{
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	return json.NewEncoder(w).Encode(map[string]any{
 		"user": publicUser(result.User),
 	})
 }
 
 // POST /api/v1/auth/logout
-func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 	if h != nil && h.service != nil {
 		if rawToken, err := SessionTokenFromRequest(r); err == nil {
 			_ = h.service.Logout(r.Context(), rawToken)
@@ -70,14 +67,14 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	ClearSessionCookie(w, opts)
 	ClearCSRFCookie(w, opts)
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // GET /api/v1/auth/me
-func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Me(w http.ResponseWriter, r *http.Request) error {
 	authCtx, ok := ContextFromRequest(r.Context())
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
-		return
+		return httpx.ErrUnauthorized
 	}
 	if cookie, err := r.Cookie(CSRFCookieName); err != nil || cookie.Value == "" {
 		if token, err := NewCSRFToken(); err == nil {
@@ -86,13 +83,26 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	return json.NewEncoder(w).Encode(map[string]any{
 		"user": publicUser(User{ID: authCtx.UserID, Email: authCtx.Email, Role: authCtx.Role, OrgID: authCtx.OrgID}),
 		"org": map[string]any{
 			"slug": authCtx.OrgSlug,
 			"name": authCtx.OrgName,
 		},
 	})
+}
+
+func mapLoginErr(err error) error {
+	switch {
+	case errors.Is(err, ErrMalformed):
+		return httpx.ErrBadJSON
+	case errors.Is(err, ErrInvalidCredentials):
+		return &httpx.Error{Status: http.StatusUnauthorized, Message: "invalid credentials", Err: err}
+	default:
+		return err
+	}
 }
 
 type userResponse struct {
@@ -104,21 +114,4 @@ type userResponse struct {
 
 func publicUser(u User) userResponse {
 	return userResponse{ID: u.ID, Email: u.Email, Role: u.Role, OrgID: u.OrgID}
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
-}
-
-func writeLoginErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, ErrMalformed):
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "malformed request"})
-	case errors.Is(err, ErrInvalidCredentials):
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid credentials"})
-	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error"})
-	}
 }

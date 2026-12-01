@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/httpx"
 )
 
 type DashboardHandler struct {
@@ -24,45 +25,42 @@ func NewDashboardHandler(cfg HandlerConfig) *DashboardHandler {
 }
 
 // GET /api/v1/dashboard/summary
-func (h *DashboardHandler) Summary(w http.ResponseWriter, r *http.Request) {
-	authCtx, rng, ok := h.begin(w, r)
-	if !ok {
-		return
+func (h *DashboardHandler) Summary(w http.ResponseWriter, r *http.Request) error {
+	authCtx, rng, err := h.begin(r)
+	if err != nil {
+		return err
 	}
 	body, err := h.service.Summary(r.Context(), authCtx.OrgID, rng)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return err
 	}
-	writeJSON(w, http.StatusOK, body)
+	return writeJSON(w, http.StatusOK, body)
 }
 
 // GET /api/v1/dashboard/feedback-series
-func (h *DashboardHandler) FeedbackSeries(w http.ResponseWriter, r *http.Request) {
-	authCtx, rng, ok := h.begin(w, r)
-	if !ok {
-		return
+func (h *DashboardHandler) FeedbackSeries(w http.ResponseWriter, r *http.Request) error {
+	authCtx, rng, err := h.begin(r)
+	if err != nil {
+		return err
 	}
 	body, err := h.service.FeedbackSeries(r.Context(), authCtx.OrgID, rng)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return err
 	}
-	writeJSON(w, http.StatusOK, body)
+	return writeJSON(w, http.StatusOK, body)
 }
 
 // GET /api/v1/dashboard/knowledge-gaps
-func (h *DashboardHandler) KnowledgeGaps(w http.ResponseWriter, r *http.Request) {
-	authCtx, rng, ok := h.begin(w, r)
-	if !ok {
-		return
+func (h *DashboardHandler) KnowledgeGaps(w http.ResponseWriter, r *http.Request) error {
+	authCtx, rng, err := h.begin(r)
+	if err != nil {
+		return err
 	}
 	limit := defaultGapLimit
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > maxGapLimit {
-			writeError(w, http.StatusBadRequest, "malformed request")
-			return
+			return httpx.ErrBadJSON
 		}
 		limit = n
 	}
@@ -70,40 +68,32 @@ func (h *DashboardHandler) KnowledgeGaps(w http.ResponseWriter, r *http.Request)
 	if raw := r.URL.Query().Get("offset"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
-			writeError(w, http.StatusBadRequest, "malformed request")
-			return
+			return httpx.ErrBadJSON
 		}
 		offset = n
 	}
 	body, err := h.service.KnowledgeGaps(r.Context(), authCtx.OrgID, rng, limit, offset, authCtx.Role == auth.RoleAdmin)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		return err
 	}
-	writeJSON(w, http.StatusOK, body)
+	return writeJSON(w, http.StatusOK, body)
 }
 
-func (h *DashboardHandler) begin(w http.ResponseWriter, r *http.Request) (auth.Context, Range, bool) {
+func (h *DashboardHandler) begin(r *http.Request) (auth.Context, Range, error) {
 	authCtx, ok := auth.ContextFromRequest(r.Context())
 	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return auth.Context{}, Range{}, false
+		return auth.Context{}, Range{}, httpx.ErrUnauthorized
 	}
 	q := r.URL.Query()
 	rng, err := ParseRange(q.Get("from"), q.Get("to"), q.Get("tz"), time.Now(), h.maxRangeDays)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request")
-		return auth.Context{}, Range{}, false
+		return auth.Context{}, Range{}, httpx.ErrBadJSON
 	}
-	return authCtx, rng, true
+	return authCtx, rng, nil
 }
 
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, errorResponse{Error: message})
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
+func writeJSON(w http.ResponseWriter, status int, body any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	return json.NewEncoder(w).Encode(body)
 }
