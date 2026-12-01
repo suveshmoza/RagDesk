@@ -106,7 +106,7 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		p.jobResult(job, result)
 		elapsed := time.Since(totalStart)
 		p.stageDuration(ctx, job, "total", elapsed)
-		observability.DefaultMetrics.ObserveIngestion(job.Operation, result, elapsed)
+		observability.DefaultMetrics.ObserveIngestion(string(job.Operation), result, elapsed)
 	}()
 
 	ctx, stopRenew := p.startLeaseRenew(ctx, job.ID, workerID)
@@ -257,7 +257,7 @@ func (p *Pipeline) ProcessDelete(ctx context.Context, job *jobs.Job, workerID st
 		p.jobResult(job, result)
 		elapsed := time.Since(totalStart)
 		p.stageDuration(ctx, job, "total", elapsed)
-		observability.DefaultMetrics.ObserveIngestion(job.Operation, result, elapsed)
+		observability.DefaultMetrics.ObserveIngestion(string(job.Operation), result, elapsed)
 	}()
 
 	ctx, stopRenew := p.startLeaseRenew(ctx, job.ID, workerID)
@@ -495,7 +495,7 @@ func (p *Pipeline) beginStage(ctx context.Context, job *jobs.Job, stage string) 
 		elapsed := time.Since(start)
 		p.stageDuration(ctx, job, stage, elapsed)
 		if job != nil {
-			observability.DefaultMetrics.ObserveIngestionStage(job.Operation, stage, elapsed)
+			observability.DefaultMetrics.ObserveIngestionStage(string(job.Operation), stage, elapsed)
 		}
 		span.End()
 	}

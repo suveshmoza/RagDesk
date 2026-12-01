@@ -8,7 +8,7 @@ import (
 )
 
 type Repository interface {
-	Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation string, traceparent *string) (Job, error)
+	Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation Operation, traceparent *string) (Job, error)
 	Claim(ctx context.Context, workerID string, leaseExpiresAt time.Time) (Job, error)
 	RenewLease(ctx context.Context, jobID uuid.UUID, workerID string, leaseExpiresAt time.Time) error
 	Complete(ctx context.Context, jobID uuid.UUID, workerID string) error
@@ -17,5 +17,5 @@ type Repository interface {
 	Release(ctx context.Context, jobID uuid.UUID, workerID string) error
 	RecoverStale(ctx context.Context) (int64, error)
 	LatestByDocument(ctx context.Context, orgID, documentID uuid.UUID) (Job, error)
-	CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation string) (int64, error)
+	CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation Operation) (int64, error)
 }

@@ -22,11 +22,11 @@ func NewJobRepository(queries *sqlc.Queries) *JobRepository {
 
 var _ jobs.Repository = (*JobRepository)(nil)
 
-func (r *JobRepository) Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation string, traceparent *string) (jobs.Job, error) {
+func (r *JobRepository) Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation jobs.Operation, traceparent *string) (jobs.Job, error) {
 	row, err := r.queries.EnqueueIngestionJob(ctx, sqlc.EnqueueIngestionJobParams{
 		OrgID:       orgID,
 		DocumentID:  documentID,
-		Operation:   operation,
+		Operation:   string(operation),
 		Traceparent: traceparent,
 	})
 	if err != nil {
@@ -109,11 +109,11 @@ func (r *JobRepository) LatestByDocument(ctx context.Context, orgID, documentID 
 	return toJob(row), nil
 }
 
-func (r *JobRepository) CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation string) (int64, error) {
+func (r *JobRepository) CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation jobs.Operation) (int64, error) {
 	n, err := r.queries.CountActiveIngestionJobs(ctx, sqlc.CountActiveIngestionJobsParams{
 		OrgID:      orgID,
 		DocumentID: documentID,
-		Operation:  operation,
+		Operation:  string(operation),
 	})
 	if err != nil {
 		return 0, mapErr(err)
@@ -130,7 +130,7 @@ func toJob(row sqlc.IngestionJob) jobs.Job {
 		ID:             row.ID,
 		OrgID:          row.OrgID,
 		DocumentID:     row.DocumentID,
-		Operation:      row.Operation,
+		Operation:      jobs.Operation(row.Operation),
 		Status:         jobs.Status(row.Status),
 		LockedBy:       row.LockedBy,
 		LeaseExpiresAt: timePtr(row.LeaseExpiresAt),

@@ -29,7 +29,7 @@ func (j jobBridge) EnqueueDelete(ctx context.Context, orgID, documentID uuid.UUI
 }
 
 func (j jobBridge) CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation string) (int64, error) {
-	return j.svc.CountActive(ctx, orgID, documentID, operation)
+	return j.svc.CountActive(ctx, orgID, documentID, jobs.Operation(operation))
 }
 
 func (j jobBridge) Latest(ctx context.Context, orgID, documentID uuid.UUID) (JobSummary, error) {
@@ -42,7 +42,7 @@ func (j jobBridge) Latest(ctx context.Context, orgID, documentID uuid.UUID) (Job
 	}
 	return JobSummary{
 		ID:        job.ID,
-		Operation: job.Operation,
+		Operation: string(job.Operation),
 		Status:    string(job.Status),
 	}, nil
 }

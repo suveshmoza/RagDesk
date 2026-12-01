@@ -22,7 +22,7 @@ func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
-func (s *Service) Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation string, traceparent *string) (Job, error) {
+func (s *Service) Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation Operation, traceparent *string) (Job, error) {
 	if !ValidOperation(operation) {
 		return Job{}, ErrInvalidOperation
 	}
@@ -82,7 +82,7 @@ func (s *Service) Latest(ctx context.Context, orgID, documentID uuid.UUID) (Job,
 	return s.repo.LatestByDocument(ctx, orgID, documentID)
 }
 
-func (s *Service) CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation string) (int64, error) {
+func (s *Service) CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation Operation) (int64, error) {
 	if !ValidOperation(operation) {
 		return 0, ErrInvalidOperation
 	}

@@ -24,7 +24,7 @@ func TestPipelineProcessIndexReady(t *testing.T) {
 	doc := mustCreatePendingDoc(t, s, org.ID, "# Hello\n\nWorld content for indexing.\n")
 
 	pipe := newTestPipeline(t, s, nil)
-	job := &jobs.Job{ID: uuid.New(), OrgID: org.ID, DocumentID: doc.ID, Operation: "index"}
+	job := &jobs.Job{ID: uuid.New(), OrgID: org.ID, DocumentID: doc.ID, Operation: jobs.OperationIndex}
 	if err := pipe.ProcessIndex(ctx(t), job, "test-worker"); err != nil {
 		t.Fatalf("ProcessIndex: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestPipelineFaultInjectionRerun(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			job := &jobs.Job{ID: uuid.New(), OrgID: org.ID, DocumentID: doc.ID, Operation: "index"}
+			job := &jobs.Job{ID: uuid.New(), OrgID: org.ID, DocumentID: doc.ID, Operation: jobs.OperationIndex}
 			err = pipe.ProcessIndex(ctx(t), job, "test-worker")
 			if err == nil {
 				t.Fatal("expected injected error")
@@ -202,7 +202,7 @@ func TestPipelineProcessDelete(t *testing.T) {
 	org, _ := seedOrgAdmin(t, s, "del-"+uuid.NewString()[:8])
 	doc := mustCreatePendingDoc(t, s, org.ID, "# Bye\n\nDelete me please.\n")
 	pipe := newTestPipeline(t, s, nil)
-	job := &jobs.Job{ID: uuid.New(), OrgID: org.ID, DocumentID: doc.ID, Operation: "index"}
+	job := &jobs.Job{ID: uuid.New(), OrgID: org.ID, DocumentID: doc.ID, Operation: jobs.OperationIndex}
 	if err := pipe.ProcessIndex(ctx(t), job, "w"); err != nil {
 		t.Fatal(err)
 	}

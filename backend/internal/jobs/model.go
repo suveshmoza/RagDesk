@@ -1,15 +1,16 @@
 package jobs
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 )
 
+type Operation string
+
 const (
-	OperationIndex  = "index"
-	OperationDelete = "delete"
+	OperationIndex  Operation = "index"
+	OperationDelete Operation = "delete"
 )
 
 type Status string
@@ -22,20 +23,11 @@ const (
 	StatusDead      Status = "dead"
 )
 
-type Event string
-
-const (
-	EventClaim        Event = "claim"
-	EventComplete     Event = "complete"
-	EventFail         Event = "fail"
-	EventRecoverStale Event = "recover_stale"
-)
-
 type Job struct {
 	ID             uuid.UUID
 	OrgID          uuid.UUID
 	DocumentID     uuid.UUID
-	Operation      string
+	Operation      Operation
 	Status         Status
 	LockedBy       *string
 	LeaseExpiresAt *time.Time
@@ -48,23 +40,7 @@ type Job struct {
 	UpdatedAt      time.Time
 }
 
-var transitions = map[Status]map[Event]Status{
-	StatusQueued: {
-		EventClaim: StatusRunning,
-	},
-	StatusRunning: {
-		EventComplete:     StatusSucceeded,
-		EventFail:         StatusRetrying,
-		EventRecoverStale: StatusRetrying,
-	},
-	StatusRetrying: {
-		EventClaim: StatusRunning,
-	},
-	StatusSucceeded: {},
-	StatusDead:      {},
-}
-
-func ValidOperation(operation string) bool {
+func ValidOperation(operation Operation) bool {
 	switch operation {
 	case OperationIndex, OperationDelete:
 		return true
@@ -73,21 +49,4 @@ func ValidOperation(operation string) bool {
 	}
 }
 
-func Transition(current Status, event Event) (Status, error) {
-	next, ok := transitions[current][event]
-	if !ok {
-		return "", &TransitionError{From: current, Event: event}
-	}
-	return next, nil
-}
-
-type TransitionError struct {
-	From  Status
-	Event Event
-}
-
-func (e *TransitionError) Error() string {
-	return fmt.Sprintf("invalid job transition: %s -> %s", e.From, e.Event)
-}
-
-func (e *TransitionError) Unwrap() error { return ErrInvalidTransition }
+func (o Operation) String() string { return string(o) }

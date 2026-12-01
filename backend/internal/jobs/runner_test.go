@@ -17,7 +17,7 @@ type memRepo struct {
 	completed atomic.Int32
 }
 
-func (m *memRepo) Enqueue(context.Context, uuid.UUID, uuid.UUID, string, *string) (Job, error) {
+func (m *memRepo) Enqueue(context.Context, uuid.UUID, uuid.UUID, Operation, *string) (Job, error) {
 	return Job{}, errors.New("unused")
 }
 func (m *memRepo) Claim(context.Context, string, time.Time) (Job, error) {
@@ -49,7 +49,7 @@ func (m *memRepo) RecoverStale(context.Context) (int64, error) { return 0, nil }
 func (m *memRepo) LatestByDocument(context.Context, uuid.UUID, uuid.UUID) (Job, error) {
 	return Job{}, ErrJobNotFound
 }
-func (m *memRepo) CountActive(context.Context, uuid.UUID, uuid.UUID, string) (int64, error) {
+func (m *memRepo) CountActive(context.Context, uuid.UUID, uuid.UUID, Operation) (int64, error) {
 	return 0, nil
 }
 
