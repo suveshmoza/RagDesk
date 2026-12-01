@@ -28,7 +28,7 @@ func TestReconcileReadyWithoutChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := ingestion.NewReconciler(ingestion.ReconcileConfig{DB: s, Jobs: s.Jobs()})
+	rec := ingestion.NewReconciler(ingestion.ReconcileConfig{DB: ingestion.AdaptStore(s), Jobs: s.Jobs()})
 	res, err := rec.Reconcile(ctx(t))
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestReconcileStuckDeletingRequeues(t *testing.T) {
 	}
 
 	rec := ingestion.NewReconciler(ingestion.ReconcileConfig{
-		DB:                 s,
+		DB:                 ingestion.AdaptStore(s),
 		Jobs:               s.Jobs(),
 		StuckDeletingAfter: time.Nanosecond,
 	})

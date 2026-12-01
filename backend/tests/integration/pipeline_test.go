@@ -74,7 +74,8 @@ func TestPipelineFaultInjectionRerun(t *testing.T) {
 
 			var fired atomic.Bool
 			pipe, err := ingestion.NewPipeline(ingestion.Config{
-				DB:     s,
+				DB:     ingestion.AdaptStore(s),
+				Jobs:   s.Jobs(),
 				Embed:  emb,
 				Vector: vec,
 				Chunk:  ingestion.DefaultChunkConfig(),
@@ -100,7 +101,8 @@ func TestPipelineFaultInjectionRerun(t *testing.T) {
 
 			// Rerun without kill → ready, single chunk set.
 			pipe2, err := ingestion.NewPipeline(ingestion.Config{
-				DB:     s,
+				DB:     ingestion.AdaptStore(s),
+				Jobs:   s.Jobs(),
 				Embed:  emb,
 				Vector: vec,
 				Chunk:  ingestion.DefaultChunkConfig(),
@@ -166,7 +168,8 @@ func TestPipelineOrgIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	pipe, err := ingestion.NewPipeline(ingestion.Config{
-		DB:     s,
+		DB:     ingestion.AdaptStore(s),
+		Jobs:   s.Jobs(),
 		Embed:  emb,
 		Vector: vec,
 		Chunk:  ingestion.DefaultChunkConfig(),
@@ -259,7 +262,8 @@ func newTestPipeline(t *testing.T, s *postgres.Store, after func(string) error) 
 		t.Fatal(err)
 	}
 	pipe, err := ingestion.NewPipeline(ingestion.Config{
-		DB:         s,
+		DB:         ingestion.AdaptStore(s),
+		Jobs:       s.Jobs(),
 		Embed:      emb,
 		Vector:     vec,
 		Chunk:      ingestion.DefaultChunkConfig(),

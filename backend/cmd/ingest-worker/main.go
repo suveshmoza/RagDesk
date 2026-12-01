@@ -13,7 +13,6 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
-	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/wiring"
 )
@@ -73,8 +72,9 @@ func main() {
 		os.Exit(1)
 	}
 
+	pipelineDB := ingestion.AdaptStore(db)
 	pipe, err := ingestion.NewPipeline(ingestion.Config{
-		DB:     db,
+		DB:     pipelineDB,
 		Jobs:   svc,
 		Embed:  emb,
 		Vector: vec,
@@ -94,15 +94,23 @@ func main() {
 	}
 
 	reconciler := ingestion.NewReconciler(ingestion.ReconcileConfig{
-		DB:                 db,
+		DB:                 pipelineDB,
 		Jobs:               svc,
 		StuckDeletingAfter: cfg.Ingest.ReconcileStuckDeletingAfter,
 		Log:                log,
 	})
 
+	processor := jobs.MapProcessor(map[jobs.Operation]jobs.HandlerFunc{
+		jobs.OperationIndex: func(ctx context.Context, job jobs.Job, workerID string) error {
+			return pipe.ProcessIndex(ctx, &job, workerID)
+		},
+		jobs.OperationDelete: func(ctx context.Context, job jobs.Job, workerID string) error {
+			return pipe.ProcessDelete(ctx, &job, workerID)
+		},
+	})
 	runner, err := jobs.NewRunner(jobs.RunnerConfig{
 		Service:     svc,
-		Processor:   pipelineProcessor{pipe: pipe},
+		Processor:   processor,
 		WorkerID:    workerID,
 		Lease:       claimLease,
 		IdlePoll:    idlePoll,
@@ -155,20 +163,6 @@ type logger interface {
 	Error(msg string, args ...any)
 }
 
-type pipelineProcessor struct {
-	pipe *ingestion.Pipeline
-}
-
-func (p pipelineProcessor) Process(ctx context.Context, job jobs.Job, workerID string) error {
-	switch job.Operation {
-	case jobs.OperationIndex:
-		return p.pipe.ProcessIndex(ctx, &job, workerID)
-	case jobs.OperationDelete:
-		return p.pipe.ProcessDelete(ctx, &job, workerID)
-	default:
-		return providers.NewError(providers.KindInvalidRequest, "unknown job operation")
-	}
-}
 
 func runReconcile(ctx context.Context, log logger, reconciler *ingestion.Reconciler, every time.Duration) {
 	if every <= 0 {

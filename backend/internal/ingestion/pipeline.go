@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/document"
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
@@ -30,7 +31,7 @@ const (
 
 // Pipeline runs idempotent index/delete jobs against Postgres + embed + vector store.
 type Pipeline struct {
-	db               *postgres.Store
+	db               PipelineDB
 	jobs             *jobs.Service
 	emb              embedding.Client
 	vec              vector.Store
@@ -45,7 +46,7 @@ type Pipeline struct {
 
 // Config wires pipeline dependencies.
 type Config struct {
-	DB               *postgres.Store
+	DB               PipelineDB
 	Jobs             *jobs.Service
 	Embed            embedding.Client
 	Vector           vector.Store
@@ -59,6 +60,9 @@ type Config struct {
 func NewPipeline(cfg Config) (*Pipeline, error) {
 	if cfg.DB == nil {
 		return nil, providers.NewError(providers.KindInvalidRequest, "pipeline db is required")
+	}
+	if cfg.Jobs == nil {
+		return nil, providers.NewError(providers.KindInvalidRequest, "pipeline jobs service is required")
 	}
 	if cfg.Embed == nil {
 		return nil, providers.NewError(providers.KindInvalidRequest, "pipeline embedding client is required")
@@ -75,13 +79,9 @@ func NewPipeline(cfg Config) (*Pipeline, error) {
 	if lease <= 0 {
 		lease = time.Minute
 	}
-	jobsSvc := cfg.Jobs
-	if jobsSvc == nil {
-		jobsSvc = cfg.DB.Jobs()
-	}
 	return &Pipeline{
 		db:               cfg.DB,
-		jobs:             jobsSvc,
+		jobs:             cfg.Jobs,
 		emb:              cfg.Embed,
 		vec:              cfg.Vector,
 		chunkCfg:         chunk,
@@ -122,8 +122,8 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		return err
 	}
 
-	if doc.Status != "indexing" {
-		if err := p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "indexing", "pending", "failed", "ready"); err != nil {
+	if doc.Status != string(document.StatusIndexing) {
+		if err := p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, string(document.StatusIndexing), string(document.StatusPending), string(document.StatusFailed), string(document.StatusReady)); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				result = "permanent"
 				return permanentError{err: fmt.Errorf("document status changed; index obsolete")}
@@ -137,7 +137,7 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 	canonical, err := Normalize(doc.RawContent)
 	endStage()
 	if err != nil {
-		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed", "indexing")
+		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, string(document.StatusFailed), string(document.StatusIndexing))
 		result = "permanent"
 		return permanentError{err: err}
 	}
@@ -154,7 +154,7 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 	specs, err := Chunk(canonical, p.chunkCfg)
 	endStage()
 	if err != nil {
-		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed", "indexing")
+		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, string(document.StatusFailed), string(document.StatusIndexing))
 		result = "permanent"
 		return permanentError{err: err}
 	}
@@ -188,7 +188,7 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 			return lease
 		}
 		if IsPermanent(err) {
-			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed", "indexing")
+			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, string(document.StatusFailed), string(document.StatusIndexing))
 		}
 		result = classifyResult(err)
 		return err
@@ -207,7 +207,7 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 			return lease
 		}
 		if IsPermanent(err) {
-			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed", "indexing")
+			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, string(document.StatusFailed), string(document.StatusIndexing))
 		}
 		result = classifyResult(err)
 		return err
@@ -223,7 +223,7 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		result = "error"
 		return err
 	}
-	if err := p.db.UpdateDocumentStatus(finCtx, job.OrgID, job.DocumentID, "ready", "indexing"); err != nil {
+	if err := p.db.UpdateDocumentStatus(finCtx, job.OrgID, job.DocumentID, string(document.StatusReady), string(document.StatusIndexing)); err != nil {
 		endStage()
 		if errors.Is(err, store.ErrNotFound) {
 			result = "permanent"
@@ -345,7 +345,7 @@ func (p *Pipeline) stageChunks(ctx context.Context, doc postgres.Document, specs
 		}
 	}
 
-	err = p.db.InTx(ctx, func(tx *postgres.Store) error {
+	err = p.db.InTx(ctx, func(tx PipelineDB) error {
 		if err := tx.DeleteChunksByDocument(ctx, doc.OrgID, doc.ID); err != nil {
 			return err
 		}
