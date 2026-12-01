@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
@@ -53,13 +54,23 @@ func PersistRetrievals(ctx context.Context, db QueryRetrievalStore, orgID uuid.U
 		if h.Rank > 0 {
 			rank = int32(h.Rank)
 		}
+		title := h.DocumentTitle
+		var ordinal *int32
+		if h.ChunkIndex > 0 {
+			o := int32(h.ChunkIndex)
+			ordinal = &o
+		}
+		docID := pgtype.UUID{Bytes: h.DocumentID, Valid: h.DocumentID != uuid.Nil}
 		rows = append(rows, postgres.InsertQueryRetrievalsParams{
 			QueryID:            *queryID,
-			ChunkID:            h.ChunkID,
+			ChunkID:            pgtype.UUID{Bytes: h.ChunkID, Valid: true},
 			Rank:               rank,
 			VectorScore:        h.VectorScore,
 			RerankScore:        h.RerankScore,
 			SelectedForContext: h.Selected,
+			DocumentID:         docID,
+			DocumentTitle:      &title,
+			ChunkOrdinal:       ordinal,
 		})
 	}
 

@@ -78,6 +78,10 @@ func (r iteratorForInsertQueryRetrievals) Values() ([]interface{}, error) {
 		r.rows[0].VectorScore,
 		r.rows[0].RerankScore,
 		r.rows[0].SelectedForContext,
+		r.rows[0].DocumentID,
+		r.rows[0].DocumentTitle,
+		r.rows[0].ChunkOrdinal,
+		r.rows[0].ChunkContentHash,
 	}, nil
 }
 
@@ -86,5 +90,5 @@ func (r iteratorForInsertQueryRetrievals) Err() error {
 }
 
 func (q *Queries) InsertQueryRetrievals(ctx context.Context, arg []InsertQueryRetrievalsParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"query_retrievals"}, []string{"query_id", "chunk_id", "rank", "vector_score", "rerank_score", "selected_for_context"}, &iteratorForInsertQueryRetrievals{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"query_retrievals"}, []string{"query_id", "chunk_id", "rank", "vector_score", "rerank_score", "selected_for_context", "document_id", "document_title", "chunk_ordinal", "chunk_content_hash"}, &iteratorForInsertQueryRetrievals{rows: arg})
 }

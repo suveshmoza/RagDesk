@@ -78,10 +78,10 @@ func TestPersistRetrievalsIntegration(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("rows=%+v", rows)
 	}
-	if rows[0].ChunkID != c1 || !rows[0].SelectedForContext || rows[0].Rank != 1 {
+	if rows[0].ChunkID.Bytes != c1 || !rows[0].SelectedForContext || rows[0].Rank != 1 {
 		t.Fatalf("row0=%+v", rows[0])
 	}
-	if rows[1].ChunkID != c2 || rows[1].SelectedForContext {
+	if rows[1].ChunkID.Bytes != c2 || rows[1].SelectedForContext {
 		t.Fatalf("row1=%+v", rows[1])
 	}
 
@@ -95,7 +95,7 @@ func TestPersistRetrievalsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].ChunkID != c2 || rows[0].Rank != 1 || !rows[0].SelectedForContext {
+	if len(rows) != 1 || rows[0].ChunkID.Bytes != c2 || rows[0].Rank != 1 || !rows[0].SelectedForContext {
 		t.Fatalf("after replace=%+v", rows)
 	}
 

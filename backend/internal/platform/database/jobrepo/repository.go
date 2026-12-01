@@ -82,6 +82,14 @@ func (r *JobRepository) DeadLetter(ctx context.Context, jobID uuid.UUID, workerI
 	return affected(n, err)
 }
 
+func (r *JobRepository) Release(ctx context.Context, jobID uuid.UUID, workerID string) error {
+	n, err := r.queries.ReleaseIngestionJob(ctx, sqlc.ReleaseIngestionJobParams{
+		ID:       jobID,
+		LockedBy: new(workerID),
+	})
+	return affected(n, err)
+}
+
 func (r *JobRepository) RecoverStale(ctx context.Context) (int64, error) {
 	n, err := r.queries.RecoverStaleIngestionJobs(ctx)
 	if err != nil {

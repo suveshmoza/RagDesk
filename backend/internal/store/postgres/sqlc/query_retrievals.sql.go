@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const deleteQueryRetrievalsByQuery = `-- name: DeleteQueryRetrievalsByQuery :exec
@@ -22,15 +23,19 @@ func (q *Queries) DeleteQueryRetrievalsByQuery(ctx context.Context, queryID uuid
 
 type InsertQueryRetrievalsParams struct {
 	QueryID            uuid.UUID
-	ChunkID            uuid.UUID
+	ChunkID            pgtype.UUID
 	Rank               int32
 	VectorScore        float64
 	RerankScore        *float64
 	SelectedForContext bool
+	DocumentID         pgtype.UUID
+	DocumentTitle      *string
+	ChunkOrdinal       *int32
+	ChunkContentHash   *string
 }
 
 const listQueryRetrievalsByQuery = `-- name: ListQueryRetrievalsByQuery :many
-SELECT query_id, chunk_id, rank, vector_score, rerank_score, selected_for_context FROM query_retrievals
+SELECT query_id, chunk_id, rank, vector_score, rerank_score, selected_for_context, document_id, document_title, chunk_ordinal, chunk_content_hash FROM query_retrievals
 WHERE query_id = $1
 ORDER BY rank
 `
@@ -51,6 +56,10 @@ func (q *Queries) ListQueryRetrievalsByQuery(ctx context.Context, queryID uuid.U
 			&i.VectorScore,
 			&i.RerankScore,
 			&i.SelectedForContext,
+			&i.DocumentID,
+			&i.DocumentTitle,
+			&i.ChunkOrdinal,
+			&i.ChunkContentHash,
 		); err != nil {
 			return nil, err
 		}

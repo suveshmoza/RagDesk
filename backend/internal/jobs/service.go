@@ -69,6 +69,11 @@ func (s *Service) FailPermanent(ctx context.Context, job *Job, workerID string, 
 	return s.repo.DeadLetter(ctx, job.ID, workerID, sanitizeError(cause))
 }
 
+// Release returns a running job to retrying and undoes the claim attempt count bump.
+func (s *Service) Release(ctx context.Context, jobID uuid.UUID, workerID string) error {
+	return s.repo.Release(ctx, jobID, workerID)
+}
+
 func (s *Service) RecoverStale(ctx context.Context) (int64, error) {
 	return s.repo.RecoverStale(ctx)
 }

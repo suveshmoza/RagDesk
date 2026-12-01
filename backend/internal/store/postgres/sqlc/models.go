@@ -153,11 +153,15 @@ type Query struct {
 
 type QueryRetrieval struct {
 	QueryID            uuid.UUID
-	ChunkID            uuid.UUID
+	ChunkID            pgtype.UUID
 	Rank               int32
 	VectorScore        float64
 	RerankScore        *float64
 	SelectedForContext bool
+	DocumentID         pgtype.UUID
+	DocumentTitle      *string
+	ChunkOrdinal       *int32
+	ChunkContentHash   *string
 }
 
 type Session struct {

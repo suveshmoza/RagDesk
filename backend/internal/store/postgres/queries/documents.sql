@@ -13,8 +13,24 @@ SELECT * FROM documents WHERE org_id = $1 AND content_hash = $2;
 
 -- name: UpdateDocumentStatus :execrows
 UPDATE documents
-SET status = $3, updated_at = now()
-WHERE org_id = $1 AND id = $2;
+SET status = sqlc.arg('status'), updated_at = now()
+WHERE org_id = sqlc.arg('org_id')
+  AND id = sqlc.arg('id')
+  AND (
+    sqlc.narg('from_statuses')::text[] IS NULL
+    OR status = ANY(sqlc.narg('from_statuses')::text[])
+  );
+
+-- name: ListDocumentsFiltered :many
+SELECT * FROM documents
+WHERE org_id = sqlc.arg('org_id')
+  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (
+    sqlc.narg('created_before')::timestamptz IS NULL
+    OR (created_at, id) < (sqlc.narg('created_before')::timestamptz, sqlc.narg('id_before')::uuid)
+  )
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg('lim');
 
 -- name: DeleteDocument :execrows
 DELETE FROM documents
@@ -24,14 +40,6 @@ WHERE org_id = $1 AND id = $2;
 SELECT * FROM documents
 WHERE org_id = $1
 ORDER BY created_at DESC;
-
--- name: ListDocumentsFiltered :many
-SELECT * FROM documents
-WHERE org_id = sqlc.arg('org_id')
-  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
-  AND (sqlc.narg('created_before')::timestamptz IS NULL OR created_at < sqlc.narg('created_before'))
-ORDER BY created_at DESC
-LIMIT sqlc.arg('lim');
 
 -- name: ListReadyDocumentsMissingChunks :many
 SELECT d.* FROM documents d

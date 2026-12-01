@@ -7,4 +7,5 @@ var (
 	ErrNilJob            = errors.New("job is nil")
 	ErrInvalidOperation  = errors.New("invalid job operation")
 	ErrInvalidTransition = errors.New("invalid job transition")
+	ErrLeaseLost         = errors.New("job lease lost")
 )

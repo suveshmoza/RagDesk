@@ -14,6 +14,7 @@ type Repository interface {
 	Complete(ctx context.Context, jobID uuid.UUID, workerID string) error
 	FailRetry(ctx context.Context, jobID uuid.UUID, workerID string, availableAt time.Time, lastError string) error
 	DeadLetter(ctx context.Context, jobID uuid.UUID, workerID string, lastError string) error
+	Release(ctx context.Context, jobID uuid.UUID, workerID string) error
 	RecoverStale(ctx context.Context) (int64, error)
 	LatestByDocument(ctx context.Context, orgID, documentID uuid.UUID) (Job, error)
 	CountActive(ctx context.Context, orgID, documentID uuid.UUID, operation string) (int64, error)

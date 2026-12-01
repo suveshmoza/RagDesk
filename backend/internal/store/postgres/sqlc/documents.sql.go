@@ -183,15 +183,19 @@ const listDocumentsFiltered = `-- name: ListDocumentsFiltered :many
 SELECT id, org_id, source_type, source_uri, title, raw_content, content_hash, status, version, metadata, created_at, updated_at FROM documents
 WHERE org_id = $1
   AND ($2::text IS NULL OR status = $2)
-  AND ($3::timestamptz IS NULL OR created_at < $3)
-ORDER BY created_at DESC
-LIMIT $4
+  AND (
+    $3::timestamptz IS NULL
+    OR (created_at, id) < ($3::timestamptz, $4::uuid)
+  )
+ORDER BY created_at DESC, id DESC
+LIMIT $5
 `
 
 type ListDocumentsFilteredParams struct {
 	OrgID         uuid.UUID
 	Status        *string
 	CreatedBefore pgtype.Timestamptz
+	IDBefore      pgtype.UUID
 	Lim           int32
 }
 
@@ -200,6 +204,7 @@ func (q *Queries) ListDocumentsFiltered(ctx context.Context, arg ListDocumentsFi
 		arg.OrgID,
 		arg.Status,
 		arg.CreatedBefore,
+		arg.IDBefore,
 		arg.Lim,
 	)
 	if err != nil {
@@ -332,18 +337,29 @@ func (q *Queries) ListStuckDeletingDocuments(ctx context.Context, arg ListStuckD
 
 const updateDocumentStatus = `-- name: UpdateDocumentStatus :execrows
 UPDATE documents
-SET status = $3, updated_at = now()
-WHERE org_id = $1 AND id = $2
+SET status = $1, updated_at = now()
+WHERE org_id = $2
+  AND id = $3
+  AND (
+    $4::text[] IS NULL
+    OR status = ANY($4::text[])
+  )
 `
 
 type UpdateDocumentStatusParams struct {
-	OrgID  uuid.UUID
-	ID     uuid.UUID
-	Status string
+	Status       string
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	FromStatuses []string
 }
 
 func (q *Queries) UpdateDocumentStatus(ctx context.Context, arg UpdateDocumentStatusParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateDocumentStatus, arg.OrgID, arg.ID, arg.Status)
+	result, err := q.db.Exec(ctx, updateDocumentStatus,
+		arg.Status,
+		arg.OrgID,
+		arg.ID,
+		arg.FromStatuses,
+	)
 	if err != nil {
 		return 0, err
 	}

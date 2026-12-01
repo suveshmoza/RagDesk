@@ -16,6 +16,7 @@ sql:
       - "migrations/000014_dashboard_aggregates.up.sql"
       - "migrations/000015_ingestion_job_traceparent.up.sql"
       - "migrations/000016_eval_dataset_hash.up.sql"
+      - "migrations/000017_query_retrievals_survive_reindex.up.sql"
     gen:
       go:
         package: "sqlc"

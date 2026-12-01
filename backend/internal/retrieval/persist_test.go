@@ -67,10 +67,10 @@ func TestPersistRetrievalsWritesAllHits(t *testing.T) {
 		t.Fatalf("replaced=%v", f.replaced)
 	}
 	r0, r1 := f.replaced[0][0], f.replaced[0][1]
-	if r0.ChunkID != c1 || !r0.SelectedForContext || r0.Rank != 1 {
+	if r0.ChunkID.Bytes != c1 || !r0.SelectedForContext || r0.Rank != 1 {
 		t.Fatalf("row0=%+v", r0)
 	}
-	if r1.ChunkID != c2 || r1.SelectedForContext || r1.Rank != 2 {
+	if r1.ChunkID.Bytes != c2 || r1.SelectedForContext || r1.Rank != 2 {
 		t.Fatalf("row1=%+v", r1)
 	}
 	if r0.RerankScore == nil || *r0.RerankScore != score {
@@ -116,7 +116,7 @@ func TestPersistRetrievalsIdempotentReplace(t *testing.T) {
 	if len(f.replaced) != 2 {
 		t.Fatalf("want 2 replaces, got %d", len(f.replaced))
 	}
-	if len(f.replaced[1]) != 1 || f.replaced[1][0].ChunkID != c2 {
+	if len(f.replaced[1]) != 1 || f.replaced[1][0].ChunkID.Bytes != c2 {
 		t.Fatalf("second set=%v", f.replaced[1])
 	}
 }

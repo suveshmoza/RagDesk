@@ -38,12 +38,18 @@ func (s *Store) GetDocumentByContentHash(ctx context.Context, orgID uuid.UUID, c
 	}))
 }
 
-func (s *Store) UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, status string) error {
-	n, err := s.q.UpdateDocumentStatus(ctx, sqlc.UpdateDocumentStatusParams{
+// UpdateDocumentStatus sets status. When from is non-empty, the update is
+// compare-and-set: zero rows means the document left those statuses (ErrNotFound).
+func (s *Store) UpdateDocumentStatus(ctx context.Context, orgID, id uuid.UUID, status string, from ...string) error {
+	arg := sqlc.UpdateDocumentStatusParams{
 		OrgID:  orgID,
 		ID:     id,
 		Status: status,
-	})
+	}
+	if len(from) > 0 {
+		arg.FromStatuses = from
+	}
+	n, err := s.q.UpdateDocumentStatus(ctx, arg)
 	if err != nil {
 		return store.MapError(err)
 	}
@@ -83,6 +89,8 @@ func (s *Store) ListDocumentsFiltered(ctx context.Context, orgID uuid.UUID, stat
 	}
 	if createdBefore != nil {
 		arg.CreatedBefore = pgtype.Timestamptz{Time: createdBefore.UTC(), Valid: true}
+		// Nil UUID is the minimum; without an id cursor this matches created_at < T.
+		arg.IDBefore = pgtype.UUID{Bytes: uuid.Nil, Valid: true}
 	}
 	return mapped(s.q.ListDocumentsFiltered(ctx, arg))
 }

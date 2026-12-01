@@ -319,10 +319,17 @@ func (q *Queries) OldestQueuedJobAgeSeconds(ctx context.Context) (float64, error
 const recoverStaleIngestionJobs = `-- name: RecoverStaleIngestionJobs :execrows
 UPDATE ingestion_jobs
 SET
-  status = 'retrying',
+  status = CASE
+    WHEN attempt_count >= max_attempts THEN 'dead'
+    ELSE 'retrying'
+  END,
   available_at = now(),
   locked_by = NULL,
   lease_expires_at = NULL,
+  last_error = CASE
+    WHEN attempt_count >= max_attempts THEN COALESCE(last_error, 'stale lease: max attempts exceeded')
+    ELSE last_error
+  END,
   updated_at = now()
 WHERE status = 'running'
   AND lease_expires_at < now()
@@ -330,6 +337,34 @@ WHERE status = 'running'
 
 func (q *Queries) RecoverStaleIngestionJobs(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, recoverStaleIngestionJobs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseIngestionJob = `-- name: ReleaseIngestionJob :execrows
+UPDATE ingestion_jobs
+SET
+  status = 'retrying',
+  available_at = now(),
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  attempt_count = GREATEST(attempt_count - 1, 0),
+  updated_at = now()
+WHERE id = $1
+  AND locked_by = $2
+  AND status = 'running'
+`
+
+type ReleaseIngestionJobParams struct {
+	ID       uuid.UUID
+	LockedBy *string
+}
+
+// Undo a claim without burning an attempt (shutdown or lost lease).
+func (q *Queries) ReleaseIngestionJob(ctx context.Context, arg ReleaseIngestionJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseIngestionJob, arg.ID, arg.LockedBy)
 	if err != nil {
 		return 0, err
 	}

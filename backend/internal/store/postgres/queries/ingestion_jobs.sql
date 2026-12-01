@@ -68,13 +68,34 @@ WHERE id = $1
   AND locked_by = $2
   AND status = 'running';
 
--- name: RecoverStaleIngestionJobs :execrows
+-- name: ReleaseIngestionJob :execrows
+-- Undo a claim without burning an attempt (shutdown or lost lease).
 UPDATE ingestion_jobs
 SET
   status = 'retrying',
   available_at = now(),
   locked_by = NULL,
   lease_expires_at = NULL,
+  attempt_count = GREATEST(attempt_count - 1, 0),
+  updated_at = now()
+WHERE id = $1
+  AND locked_by = $2
+  AND status = 'running';
+
+-- name: RecoverStaleIngestionJobs :execrows
+UPDATE ingestion_jobs
+SET
+  status = CASE
+    WHEN attempt_count >= max_attempts THEN 'dead'
+    ELSE 'retrying'
+  END,
+  available_at = now(),
+  locked_by = NULL,
+  lease_expires_at = NULL,
+  last_error = CASE
+    WHEN attempt_count >= max_attempts THEN COALESCE(last_error, 'stale lease: max attempts exceeded')
+    ELSE last_error
+  END,
   updated_at = now()
 WHERE status = 'running'
   AND lease_expires_at < now();
