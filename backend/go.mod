@@ -1,6 +1,6 @@
 module github.com/suveshmoza/ragdesk/backend
 
-go 1.26.2
+go 1.27.4
 
 require (
 	github.com/exaring/otelpgx v0.9.3

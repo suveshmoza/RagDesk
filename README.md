@@ -26,7 +26,7 @@ The API stores an upload and queues a job. The worker splits the file into short
 
 ## Requirements
 
-- Docker, and Go 1.26+ for `make migrate`, `bootstrap`, `seed`, and `eval`.
+- Docker, and Go 1.27+ for `make migrate`, `bootstrap`, `seed`, and `eval`.
 - No API keys when using Ollama. An OpenAI-compatible provider needs `OPENAI_API_KEY`.
 
 Details: [Getting started](docs/getting-started.md#requirements).
