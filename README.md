@@ -1,15 +1,12 @@
 # RagDesk
 
+<p align="center">
+  <img src="frontend/public/logo.png" alt="RagDesk logo" width="128" height="128" />
+</p>
+
 RagDesk is a complete RAG application with grounded citations, an admin dashboard, and a built-in eval harness to measure answer quality.
 
-
-
 https://github.com/user-attachments/assets/d1d81085-6842-44af-b701-b1da739a7f2b
-
-
-
-> [!WARNING]
-> RagDesk is in alpha. Some features are not yet available.
 
 ## Architecture
 

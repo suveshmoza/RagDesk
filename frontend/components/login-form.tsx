@@ -2,11 +2,11 @@
 
 import { useForm } from '@tanstack/react-form';
 import { cn } from 'cn';
-import { SparkleIcon } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import * as z from 'zod';
 
+import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -79,18 +79,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
       className={cn('rounded-card bg-surf p-6 shadow-card sm:p-7', className)}
       {...props}
     >
-      <div className='flex items-center gap-2.5 font-heading text-[19px] font-bold text-ink'>
-        <span
-          aria-hidden
-          className='grid size-8 place-items-center rounded-[10px] bg-grad-logo text-on-grad'
-        >
-          <SparkleIcon
-            strokeWidth={1.7}
-            className='size-4'
-          />
-        </span>
-        RagDesk
-      </div>
+      <BrandLogo withWordmark />
       <h1 className='mt-6 text-[28px] font-bold tracking-[-0.02em]'>Sign in</h1>
       <p className='mt-1.5 text-meta text-mute'>Sign in with your organization slug and account.</p>
       <form
