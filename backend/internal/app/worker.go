@@ -67,6 +67,10 @@ func RunWorker(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("vector store: %w", err)
 	}
+	if emb.ModelInfo().Dimensions != vec.Dimensions() {
+		return fmt.Errorf("embedding model %s produces %d-dim vectors but vector store %s expects %d",
+			emb.ModelInfo().Model, emb.ModelInfo().Dimensions, vec.Provider(), vec.Dimensions())
+	}
 
 	pipelineDB := ingestion.AdaptStore(db)
 	pipe, err := ingestion.NewPipeline(ingestion.Config{

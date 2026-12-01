@@ -9,16 +9,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/suveshmoza/ragdesk/backend/internal/compat"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/httpapi"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/wiring"
 )
+
+func init() {
+	observability.SetResultLabeler(providers.ResultLabel)
+}
 
 // RunAPI wires and serves the HTTP API until ctx is cancelled.
 func RunAPI(ctx context.Context, cfg config.Config, log *slog.Logger) error {
@@ -36,66 +40,63 @@ func RunAPI(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return fmt.Errorf("tracing: %w", err)
 	}
 
-	requireVector := cfg.Provider.Vector.Name == config.VectorPGVector
-	var pool *pgxpool.Pool
-	if strings.TrimSpace(cfg.Database.URL) != "" {
-		openCtx, openCancel := context.WithTimeout(ctx, 10*time.Second)
-		pool, err = postgres.OpenPool(openCtx, cfg.Database.URL)
-		openCancel()
-		if err != nil {
-			_ = traceShutdown(context.Background())
-			return fmt.Errorf("database pool: %w", err)
-		}
-		defer pool.Close()
+	if strings.TrimSpace(cfg.Database.URL) == "" {
+		_ = traceShutdown(context.Background())
+		return fmt.Errorf("DATABASE_URL is required")
 	}
+	requireVector := cfg.Provider.Vector.Name == config.VectorPGVector
+	openCtx, openCancel := context.WithTimeout(ctx, 10*time.Second)
+	pool, err := postgres.OpenPool(openCtx, cfg.Database.URL)
+	openCancel()
+	if err != nil {
+		_ = traceShutdown(context.Background())
+		return fmt.Errorf("database pool: %w", err)
+	}
+	defer pool.Close()
 
 	checkDB := func(c context.Context) error {
-		if pool != nil {
-			return postgres.PingPool(c, pool, requireVector)
-		}
-		return postgres.Ping(c, cfg.Database.URL, requireVector)
+		return postgres.PingPool(c, pool, requireVector)
 	}
 
-	var db *postgres.Store
-	var pipeline *httpapi.QueryPipeline
-	if pool != nil {
-		db = postgres.NewStore(pool)
-
-		emb, err := wiring.NewEmbeddingClient(cfg)
-		if err != nil {
-			return fmt.Errorf("embedding client: %w", err)
-		}
-		if err := compat.CheckCompatibility(cfg, emb); err != nil {
-			return fmt.Errorf("provider compatibility: %w", err)
-		}
-		vec, err := wiring.NewVectorStore(cfg, pool)
-		if err != nil {
-			return fmt.Errorf("vector store: %w", err)
-		}
-		llmClient, err := wiring.NewLLMClient(cfg)
-		if err != nil {
-			return fmt.Errorf("llm client: %w", err)
-		}
-		ret, err := retrieval.NewService(retrieval.ServiceDeps{
-			Docs:    db,
-			Queries: db,
-			Embed:   emb,
-			Vector:  vec,
-			Config:  cfg,
-			Log:     log,
-		})
-		if err != nil {
-			return fmt.Errorf("retrieval service: %w", err)
-		}
-		asm, err := generation.NewAssembler(cfg)
-		if err != nil {
-			return fmt.Errorf("prompt assembler: %w", err)
-		}
-		pipeline = &httpapi.QueryPipeline{
-			Retrieve: ret,
-			Assemble: asm,
-			LLM:      llmClient,
-		}
+	db := postgres.NewStore(pool)
+	emb, err := wiring.NewEmbeddingClient(cfg)
+	if err != nil {
+		return fmt.Errorf("embedding client: %w", err)
+	}
+	if err := compat.CheckCompatibility(cfg, emb); err != nil {
+		return fmt.Errorf("provider compatibility: %w", err)
+	}
+	vec, err := wiring.NewVectorStore(cfg, pool)
+	if err != nil {
+		return fmt.Errorf("vector store: %w", err)
+	}
+	if emb.ModelInfo().Dimensions != vec.Dimensions() {
+		return fmt.Errorf("embedding model %s produces %d-dim vectors but vector store %s expects %d",
+			emb.ModelInfo().Model, emb.ModelInfo().Dimensions, vec.Provider(), vec.Dimensions())
+	}
+	llmClient, err := wiring.NewLLMClient(cfg)
+	if err != nil {
+		return fmt.Errorf("llm client: %w", err)
+	}
+	ret, err := retrieval.NewService(retrieval.ServiceDeps{
+		Docs:    db,
+		Queries: db,
+		Embed:   emb,
+		Vector:  vec,
+		Config:  cfg,
+		Log:     log,
+	})
+	if err != nil {
+		return fmt.Errorf("retrieval service: %w", err)
+	}
+	asm, err := generation.NewAssembler(cfg)
+	if err != nil {
+		return fmt.Errorf("prompt assembler: %w", err)
+	}
+	pipeline := &httpapi.QueryPipeline{
+		Retrieve: ret,
+		Assemble: asm,
+		LLM:      llmClient,
 	}
 
 	srv := &http.Server{
