@@ -1,7 +1,8 @@
 package eval
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -181,7 +182,7 @@ func mean(vals []float64) *float64 {
 
 // WriteReport writes indented JSON.
 func WriteReport(path string, rep Report) error {
-	raw, err := json.MarshalIndent(rep, "", "  ")
+	raw, err := json.Marshal(rep, jsontext.WithIndent("  "))
 	if err != nil {
 		return err
 	}

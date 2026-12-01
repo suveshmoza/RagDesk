@@ -2,7 +2,7 @@ package documenttest
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"sort"
 	"sync"
 	"time"
@@ -52,7 +52,7 @@ func (r *Repository) CreateDocument(_ context.Context, in document.NewDocument) 
 	}
 	meta := in.Metadata
 	if len(meta) == 0 {
-		meta = json.RawMessage(`{}`)
+		meta = jsontext.Value(`{}`)
 	}
 	uri := ""
 	if in.SourceUri != nil {

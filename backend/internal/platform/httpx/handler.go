@@ -1,9 +1,8 @@
 package httpx
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
-	"io"
 	"net/http"
 )
 
@@ -49,7 +48,7 @@ func WriteError(w http.ResponseWriter, err error) {
 	status, msg := MapError(err)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": msg})
+	_ = json.MarshalWrite(w, map[string]any{"error": msg})
 }
 
 // MapError chooses status and public message. Domain packages convert their
@@ -75,16 +74,12 @@ func DecodeJSON[T any](w http.ResponseWriter, r *http.Request, maxBytes int64) (
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxJSONBytes
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&out); err != nil {
+	if err := json.UnmarshalRead(
+		http.MaxBytesReader(w, r.Body, maxBytes),
+		&out,
+		json.RejectUnknownMembers(true),
+	); err != nil {
 		return out, decodeErr(err)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		if err != nil {
-			return out, decodeErr(err)
-		}
-		return out, ErrBadJSON
 	}
 	return out, nil
 }

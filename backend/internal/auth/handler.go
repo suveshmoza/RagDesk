@@ -1,7 +1,7 @@
 package auth
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"strings"
@@ -48,7 +48,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 	SetCSRFCookie(w, result.CSRFToken, result.Expires, h.cookies)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	return json.NewEncoder(w).Encode(map[string]any{
+	return json.MarshalWrite(w, map[string]any{
 		"user": publicUser(result.User),
 	})
 }
@@ -85,7 +85,7 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) error {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	return json.NewEncoder(w).Encode(map[string]any{
+	return json.MarshalWrite(w, map[string]any{
 		"user": publicUser(User{ID: authCtx.UserID, Email: authCtx.Email, Role: authCtx.Role, OrgID: authCtx.OrgID}),
 		"org": map[string]any{
 			"slug": authCtx.OrgSlug,

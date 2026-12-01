@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
@@ -22,7 +22,7 @@ type EvalCaseWrite struct {
 	CaseKey         string
 	Question        string
 	ExpectedAnswer  *string
-	ExpectedSources json.RawMessage
+	ExpectedSources jsontext.Value
 	ExpectAbstain   bool
 	Tags            []string
 }
@@ -100,7 +100,7 @@ func (s *Store) ensureEvalDataset(ctx context.Context, orgID uuid.UUID, ds EvalD
 	for _, c := range ds.Cases {
 		sources := c.ExpectedSources
 		if len(sources) == 0 {
-			sources = json.RawMessage(`[]`)
+			sources = jsontext.Value(`[]`)
 		}
 		tags := c.Tags
 		if tags == nil {
@@ -142,7 +142,7 @@ func (s *Store) ListEvalCasesByDataset(ctx context.Context, datasetID uuid.UUID)
 
 func (s *Store) InsertEvalRun(ctx context.Context, arg InsertEvalRunParams) (EvalRun, error) {
 	if len(arg.ConfigSnapshot) == 0 {
-		arg.ConfigSnapshot = json.RawMessage(`{}`)
+		arg.ConfigSnapshot = jsontext.Value(`{}`)
 	}
 	return mapped(s.q.InsertEvalRun(ctx, arg))
 }

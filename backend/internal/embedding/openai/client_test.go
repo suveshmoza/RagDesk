@@ -2,7 +2,7 @@ package openai_test
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -20,13 +20,13 @@ func TestEmbedSuccessOrdersByIndex(t *testing.T) {
 			t.Fatalf("authorization = %q", r.Header.Get("Authorization"))
 		}
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.UnmarshalRead(r.Body, &body); err != nil {
 			t.Fatal(err)
 		}
 		if body["model"] != "text-embedding-nomic-embed-text-v1.5" {
 			t.Fatalf("model = %#v", body["model"])
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		_ = json.MarshalWrite(w, map[string]any{
 			"data": []map[string]any{
 				{"index": 1, "embedding": []float32{0, 0, 5}},
 				{"index": 0, "embedding": []float32{3, 4, 0}},

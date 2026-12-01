@@ -1,10 +1,9 @@
 package eval
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -135,9 +134,7 @@ func decodeJSON(path string, dest any) error {
 		return err
 	}
 	defer f.Close()
-	dec := json.NewDecoder(f)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dest); err != nil {
+	if err := json.UnmarshalRead(f, dest, json.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	return nil
@@ -219,13 +216,17 @@ func categorySet(tags []string) map[string]bool {
 
 func contentHash(manifest Manifest, cases []Case) (string, error) {
 	doc := canonicalDoc{Manifest: manifest, Cases: canonicalCases(cases)}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(doc); err != nil {
+	raw, err := json.Marshal(doc,
+		json.FormatNilSliceAsNull(true),
+		json.FormatNilMapAsNull(true),
+		json.Deterministic(true),
+	)
+	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(buf.Bytes())
+	// Match encoding/json.Encoder.Encode: trailing newline, no HTML escapes (v2 default).
+	raw = append(raw, '\n')
+	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
 }
 

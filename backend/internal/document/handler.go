@@ -1,7 +1,7 @@
 package document
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -103,7 +103,7 @@ func (h *DocumentHandler) CreateDocument(w http.ResponseWriter, r *http.Request)
 		if dup, ok := errors.AsType[*DuplicateError](err); ok {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict)
-			return json.NewEncoder(w).Encode(errorResponse{
+			return json.MarshalWrite(w, errorResponse{
 				Error:      "conflict",
 				DocumentID: &dup.DocumentID,
 			})
@@ -260,5 +260,5 @@ func allowedUpload(filename, contentType string) bool {
 func writeJSON(w http.ResponseWriter, status int, body any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	return json.NewEncoder(w).Encode(body)
+	return json.MarshalWrite(w, body)
 }

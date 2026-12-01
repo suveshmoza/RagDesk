@@ -7,9 +7,9 @@ package sqlc
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
+	"encoding/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -31,7 +31,7 @@ type CreateDocumentParams struct {
 	ContentHash string
 	Status      string
 	Version     int32
-	Metadata    json.RawMessage
+	Metadata    jsontext.Value
 }
 
 func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error) {

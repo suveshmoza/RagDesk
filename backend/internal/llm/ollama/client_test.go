@@ -2,7 +2,7 @@ package ollama_test
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,11 +20,11 @@ func TestGenerateSuccess(t *testing.T) {
 			t.Fatalf("path = %s", r.URL.Path)
 		}
 		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = json.UnmarshalRead(r.Body, &body)
 		if body["stream"] != false {
 			t.Fatalf("stream = %#v", body["stream"])
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		_ = json.MarshalWrite(w, map[string]any{
 			"response":          "hello world",
 			"done":              true,
 			"prompt_eval_count": 2,

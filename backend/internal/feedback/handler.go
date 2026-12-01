@@ -1,7 +1,7 @@
 package feedback
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 
@@ -57,7 +57,7 @@ func (h *FeedbackHandler) UpsertFeedback(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	return json.NewEncoder(w).Encode(out)
+	return json.MarshalWrite(w, out)
 }
 
 func mapUpsertErr(err error) error {

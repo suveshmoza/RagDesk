@@ -1,7 +1,8 @@
 package eval_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -206,7 +207,7 @@ func writeDataset(t *testing.T, version string, manifest eval.Manifest, cases []
 
 func writeJSON(t *testing.T, path string, v any) {
 	t.Helper()
-	raw, err := json.MarshalIndent(v, "", "  ")
+	raw, err := json.Marshal(v, jsontext.WithIndent("  "))
 	if err != nil {
 		t.Fatal(err)
 	}

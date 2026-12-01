@@ -2,7 +2,7 @@ package openai_test
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,7 +23,7 @@ func TestGenerateSuccess(t *testing.T) {
 			t.Fatalf("authorization = %q", r.Header.Get("Authorization"))
 		}
 		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = json.UnmarshalRead(r.Body, &body)
 		if body["stream"] != false {
 			t.Fatalf("stream = %#v", body["stream"])
 		}
@@ -34,7 +34,7 @@ func TestGenerateSuccess(t *testing.T) {
 		if len(msgs) != 2 {
 			t.Fatalf("messages = %#v", body["messages"])
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		_ = json.MarshalWrite(w, map[string]any{
 			"choices": []map[string]any{
 				{"message": map[string]any{"role": "assistant", "content": "hello world"}},
 			},

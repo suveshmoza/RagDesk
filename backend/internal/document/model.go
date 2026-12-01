@@ -1,7 +1,7 @@
 package document
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,7 +43,7 @@ type NewDocument struct {
 	ContentHash string
 	Status      Status
 	Version     int32
-	Metadata    json.RawMessage
+	Metadata    jsontext.Value
 }
 
 type Document struct {
@@ -56,7 +56,7 @@ type Document struct {
 	ContentHash string
 	Status      Status
 	Version     int
-	Metadata    json.RawMessage
+	Metadata    jsontext.Value
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }

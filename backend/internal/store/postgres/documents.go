@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,7 +12,7 @@ import (
 
 func (s *Store) CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error) {
 	if len(arg.Metadata) == 0 {
-		arg.Metadata = json.RawMessage(`{}`)
+		arg.Metadata = jsontext.Value(`{}`)
 	}
 	if arg.Version == 0 {
 		arg.Version = 1

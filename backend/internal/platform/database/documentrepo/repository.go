@@ -2,7 +2,7 @@ package documentrepo
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 
 	"github.com/google/uuid"
@@ -26,7 +26,7 @@ var _ document.Repository = (*DocumentRepository)(nil)
 func (r *DocumentRepository) CreateDocument(ctx context.Context, newDoc document.NewDocument) (document.Document, error) {
 	meta := newDoc.Metadata
 	if len(meta) == 0 {
-		meta = json.RawMessage(`{}`)
+		meta = jsontext.Value(`{}`)
 	}
 	status := newDoc.Status
 	if status == "" {

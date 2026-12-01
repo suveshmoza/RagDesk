@@ -7,8 +7,8 @@ package sqlc
 
 import (
 	"context"
-	"encoding/json"
 
+	"encoding/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -80,7 +80,7 @@ type InsertEvalCaseParams struct {
 	CaseKey         string
 	Question        string
 	ExpectedAnswer  *string
-	ExpectedSources json.RawMessage
+	ExpectedSources jsontext.Value
 	ExpectAbstain   bool
 	Tags            []string
 }
@@ -234,7 +234,7 @@ RETURNING id, dataset_id, config_snapshot, git_sha, status, started_at, complete
 
 type InsertEvalRunParams struct {
 	DatasetID      uuid.UUID
-	ConfigSnapshot json.RawMessage
+	ConfigSnapshot jsontext.Value
 	GitSha         *string
 }
 

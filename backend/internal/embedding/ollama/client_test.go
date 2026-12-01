@@ -2,7 +2,7 @@ package ollama_test
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,13 +17,13 @@ func TestEmbedSuccess(t *testing.T) {
 			t.Fatalf("path = %s", r.URL.Path)
 		}
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.UnmarshalRead(r.Body, &body); err != nil {
 			t.Fatal(err)
 		}
 		if body["model"] != "nomic-embed-text" {
 			t.Fatalf("model = %#v", body["model"])
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		_ = json.MarshalWrite(w, map[string]any{
 			"embeddings": [][]float32{{3, 4, 0}},
 		})
 	}))

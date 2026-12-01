@@ -5,9 +5,9 @@
 package sqlc
 
 import (
-	"encoding/json"
 	"time"
 
+	"encoding/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -39,7 +39,7 @@ type Document struct {
 	ContentHash string
 	Status      string
 	Version     int32
-	Metadata    json.RawMessage
+	Metadata    jsontext.Value
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -53,7 +53,7 @@ type EvalCase struct {
 	Tags             []string
 	CreatedAt        time.Time
 	CaseKey          string
-	ExpectedSources  json.RawMessage
+	ExpectedSources  jsontext.Value
 	ExpectAbstain    bool
 }
 
@@ -90,7 +90,7 @@ type EvalResult struct {
 type EvalRun struct {
 	ID             uuid.UUID
 	DatasetID      uuid.UUID
-	ConfigSnapshot json.RawMessage
+	ConfigSnapshot jsontext.Value
 	GitSha         *string
 	Status         string
 	StartedAt      time.Time

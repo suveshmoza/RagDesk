@@ -1,7 +1,8 @@
 package ingestion_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -201,7 +202,7 @@ func TestChunkGoldens(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := json.MarshalIndent(simplify(chunks), "", "  ")
+			got, err := json.Marshal(simplify(chunks), jsontext.WithIndent("  "))
 			if err != nil {
 				t.Fatal(err)
 			}

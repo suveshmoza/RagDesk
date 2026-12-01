@@ -2,7 +2,7 @@ package document
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 
 	"github.com/google/uuid"
@@ -109,7 +109,7 @@ func (s *Service) ImportSeed(ctx context.Context, orgID uuid.UUID, title, canoni
 		ContentHash: content.Hash(canonical),
 		Status:      StatusPending,
 		Version:     1,
-		Metadata:    json.RawMessage(`{"seed":true}`),
+		Metadata:    jsontext.Value(`{"seed":true}`),
 	})
 }
 
