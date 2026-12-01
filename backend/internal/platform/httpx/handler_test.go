@@ -8,10 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/document"
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/httpx"
-	"github.com/suveshmoza/ragdesk/backend/internal/store"
 )
 
 func TestMapError(t *testing.T) {
@@ -19,10 +16,9 @@ func TestMapError(t *testing.T) {
 		err    error
 		status int
 	}{
-		{auth.ErrInvalidCredentials, http.StatusUnauthorized},
-		{document.ErrDocumentNotFound, http.StatusNotFound},
-		{store.ErrNotFound, http.StatusNotFound},
-		{document.ErrRetryNotAllowed, http.StatusConflict},
+		{httpx.ErrUnauthorized, http.StatusUnauthorized},
+		{httpx.ErrNotFound, http.StatusNotFound},
+		{httpx.ErrConflict, http.StatusConflict},
 		{errors.New("mystery"), http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
@@ -35,7 +31,7 @@ func TestMapError(t *testing.T) {
 
 func TestServeWritesMappedError(t *testing.T) {
 	h := httpx.Serve(func(http.ResponseWriter, *http.Request) error {
-		return auth.ErrSessionNotFound
+		return httpx.ErrUnauthorized
 	})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))

@@ -5,12 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-
-	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/document"
-	"github.com/suveshmoza/ragdesk/backend/internal/feedback"
-	"github.com/suveshmoza/ragdesk/backend/internal/query"
-	"github.com/suveshmoza/ragdesk/backend/internal/store"
 )
 
 // Error is an explicit HTTP error. It takes precedence over domain error mapping.
@@ -32,6 +26,10 @@ func (e *Error) Unwrap() error { return e.Err }
 var (
 	ErrBadJSON         = &Error{Status: http.StatusBadRequest, Message: "malformed request"}
 	ErrPayloadTooLarge = &Error{Status: http.StatusRequestEntityTooLarge, Message: "payload too large"}
+	ErrUnauthorized    = &Error{Status: http.StatusUnauthorized, Message: "unauthorized"}
+	ErrNotFound        = &Error{Status: http.StatusNotFound, Message: "not found"}
+	ErrConflict        = &Error{Status: http.StatusConflict, Message: "conflict"}
+	ErrUnavailable     = &Error{Status: http.StatusServiceUnavailable, Message: "service unavailable"}
 )
 
 // Handler returns an error instead of writing it. Serve maps the error once.
@@ -54,32 +52,16 @@ func WriteError(w http.ResponseWriter, err error) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": msg})
 }
 
-// MapError chooses status and public message. It never returns secret details.
+// MapError chooses status and public message. Domain packages convert their
+// errors to *Error before returning so this package stays import-cycle free.
 func MapError(err error) (status int, message string) {
 	if httpErr, ok := errors.AsType[*Error](err); ok {
 		return httpErr.Status, httpErr.Message
 	}
-	switch {
-	case err == nil:
+	if err == nil {
 		return http.StatusOK, ""
-	case errors.Is(err, auth.ErrMalformed), errors.Is(err, feedback.ErrMalformed):
-		return http.StatusBadRequest, "malformed request"
-	case errors.Is(err, auth.ErrInvalidCredentials):
-		return http.StatusUnauthorized, "invalid credentials"
-	case errors.Is(err, auth.ErrSessionNotFound):
-		return http.StatusUnauthorized, "unauthorized"
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, document.ErrDocumentNotFound),
-		errors.Is(err, query.ErrQueryNotFound), errors.Is(err, feedback.ErrQueryNotFound):
-		return http.StatusNotFound, "not found"
-	case errors.Is(err, document.ErrDocumentAlreadyExists):
-		return http.StatusConflict, "already exists"
-	case errors.Is(err, document.ErrRetryNotAllowed):
-		return http.StatusConflict, "retry not allowed"
-	case errors.Is(err, query.ErrPipelineUnavailable):
-		return http.StatusServiceUnavailable, "query pipeline unavailable"
-	default:
-		return http.StatusInternalServerError, "internal error"
 	}
+	return http.StatusInternalServerError, "internal error"
 }
 
 // DefaultMaxJSONBytes bounds DecodeJSON when maxBytes is not positive.
