@@ -38,6 +38,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
+# public/ may be empty; create the dest so COPY succeeds either way.
+RUN mkdir -p ./public
 COPY --from=builder --chown=node:node /app/public ./public
 
 RUN mkdir .next
