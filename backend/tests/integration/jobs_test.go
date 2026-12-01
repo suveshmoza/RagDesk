@@ -11,18 +11,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
-	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
 func TestClaimTwoWorkersOneJob(t *testing.T) {
 	s := openStore(t)
 	c := ctx(t)
-	svc := jobs.NewService(s)
+	svc := s.Jobs()
 	enqueueJob(t, s, 5)
 
 	var mu sync.Mutex
-	var got []*jobs.Job
+	var got []jobs.Job
 	var errs []error
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -45,15 +44,15 @@ func TestClaimTwoWorkersOneJob(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("winners=%d errs=%v", len(got), errs)
 	}
-	if len(errs) != 1 || !errors.Is(errs[0], store.ErrNotFound) {
-		t.Fatalf("loser should be ErrNotFound, got %v", errs)
+	if len(errs) != 1 || !errors.Is(errs[0], jobs.ErrJobNotFound) {
+		t.Fatalf("loser should be ErrJobNotFound, got %v", errs)
 	}
 }
 
 func TestRecoverStaleLeaseThenClaim(t *testing.T) {
 	s := openStore(t)
 	c := ctx(t)
-	svc := jobs.NewService(s)
+	svc := s.Jobs()
 	enqueueJob(t, s, 5)
 
 	first, err := svc.Claim(c, "w1", time.Millisecond)
@@ -85,7 +84,7 @@ func TestRecoverStaleLeaseThenClaim(t *testing.T) {
 func TestFailRetryThenDead(t *testing.T) {
 	s := openStore(t)
 	c := ctx(t)
-	svc := jobs.NewService(s)
+	svc := s.Jobs()
 	row := enqueueJob(t, s, 1)
 
 	job, err := svc.Claim(c, "w1", time.Minute)
@@ -95,7 +94,7 @@ func TestFailRetryThenDead(t *testing.T) {
 	if job.AttemptCount != 1 || job.MaxAttempts != 1 {
 		t.Fatalf("attempts %d/%d", job.AttemptCount, job.MaxAttempts)
 	}
-	if err := svc.Fail(c, job, "w1", errors.New("boom")); err != nil {
+	if err := svc.Fail(c, &job, "w1", errors.New("boom")); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
 	got, err := s.GetIngestionJob(c, row.OrgID, row.ID)
@@ -107,7 +106,7 @@ func TestFailRetryThenDead(t *testing.T) {
 	}
 
 	_, err = svc.Claim(c, "w2", time.Minute)
-	if !errors.Is(err, store.ErrNotFound) {
+	if !errors.Is(err, jobs.ErrJobNotFound) {
 		t.Fatalf("dead job still claimable: %v", err)
 	}
 }
@@ -115,14 +114,14 @@ func TestFailRetryThenDead(t *testing.T) {
 func TestFailSanitizesLastError(t *testing.T) {
 	s := openStore(t)
 	c := ctx(t)
-	svc := jobs.NewService(s)
+	svc := s.Jobs()
 	row := enqueueJob(t, s, 5)
 
 	job, err := svc.Claim(c, "w1", time.Minute)
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := svc.Fail(c, job, "w1", errors.New("provider sk-secret timeout")); err != nil {
+	if err := svc.Fail(c, &job, "w1", errors.New("provider sk-secret timeout")); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
 	got, err := s.GetIngestionJob(c, row.OrgID, row.ID)

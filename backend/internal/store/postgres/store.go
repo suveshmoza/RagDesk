@@ -21,6 +21,14 @@ func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool, q: sqlc.New(pool)}
 }
 
+// Queries exposes the sqlc query surface for feature repositories.
+func (s *Store) Queries() *sqlc.Queries {
+	if s == nil {
+		return nil
+	}
+	return s.q
+}
+
 // InTx runs fn in a single transaction. The callback receives a Store whose
 // queries use that transaction. Nested InTx is not supported.
 func (s *Store) InTx(ctx context.Context, fn func(*Store) error) error {

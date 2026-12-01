@@ -14,10 +14,8 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
-	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/wiring"
-	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -62,7 +60,7 @@ func main() {
 	defer pool.Close()
 
 	db := postgres.NewStore(pool)
-	svc := jobs.NewService(db)
+	svc := db.Jobs()
 
 	emb, err := wiring.NewEmbeddingClient(cfg)
 	if err != nil {
@@ -102,6 +100,22 @@ func main() {
 		Log:                log,
 	})
 
+	runner, err := jobs.NewRunner(jobs.RunnerConfig{
+		Service:     svc,
+		Processor:   pipelineProcessor{pipe: pipe},
+		WorkerID:    workerID,
+		Lease:       claimLease,
+		IdlePoll:    idlePoll,
+		ClaimWait:   claimTimeout,
+		JobTimeout:  jobTimeout,
+		IsPermanent: ingestion.IsPermanent,
+		Log:         log,
+	})
+	if err != nil {
+		log.Error("job runner", "err", err)
+		os.Exit(1)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -112,7 +126,8 @@ func main() {
 			log.Error("metrics server", "err", err)
 		}
 	}()
-	go publishQueueGauges(ctx, log, svc)
+	go publishQueueGauges(ctx, log, db)
+	go runReconcile(ctx, log, reconciler, cfg.Ingest.ReconcileEvery)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -123,7 +138,7 @@ func main() {
 	}()
 
 	log.Info("worker loop running")
-	runLoop(ctx, log, svc, pipe, reconciler, workerID, cfg.Ingest.ReconcileEvery)
+	_ = runner.Run(ctx)
 	shutCtx, shutCancel := context.WithTimeout(context.Background(), cfg.Shutdown)
 	defer shutCancel()
 	if err := metricsSrv.Shutdown(shutCtx); err != nil {
@@ -140,13 +155,55 @@ type logger interface {
 	Error(msg string, args ...any)
 }
 
-func publishQueueGauges(ctx context.Context, log logger, svc *jobs.Service) {
+type pipelineProcessor struct {
+	pipe *ingestion.Pipeline
+}
+
+func (p pipelineProcessor) Process(ctx context.Context, job jobs.Job, workerID string) error {
+	switch job.Operation {
+	case jobs.OperationIndex:
+		return p.pipe.ProcessIndex(ctx, &job, workerID)
+	case jobs.OperationDelete:
+		return p.pipe.ProcessDelete(ctx, &job, workerID)
+	default:
+		return providers.NewError(providers.KindInvalidRequest, "unknown job operation")
+	}
+}
+
+func runReconcile(ctx context.Context, log logger, reconciler *ingestion.Reconciler, every time.Duration) {
+	if every <= 0 {
+		every = time.Minute
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		rctx, cancel := context.WithTimeout(ctx, claimTimeout)
+		res, err := reconciler.Reconcile(rctx)
+		cancel()
+		if err != nil && !errors.Is(err, context.Canceled) {
+			log.Error("reconcile", "err", err)
+		} else if res.StaleRecovered > 0 || res.ReadyMarkedFailed > 0 || res.DeleteRequeued > 0 {
+			log.Info("reconcile",
+				"stale_recovered", res.StaleRecovered,
+				"ready_marked_failed", res.ReadyMarkedFailed,
+				"delete_requeued", res.DeleteRequeued,
+			)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func publishQueueGauges(ctx context.Context, log logger, db *postgres.Store) {
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
 	sample := func() {
 		gctx, cancel := context.WithTimeout(ctx, claimTimeout)
 		defer cancel()
-		if err := svc.PublishQueueGauges(gctx); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		if err := publishQueueGaugesOnce(gctx, db); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			log.Error("queue gauges", "err", err)
 		}
 	}
@@ -161,90 +218,26 @@ func publishQueueGauges(ctx context.Context, log logger, svc *jobs.Service) {
 	}
 }
 
-func runLoop(ctx context.Context, log logger, svc *jobs.Service, pipe *ingestion.Pipeline, reconciler *ingestion.Reconciler, workerID string, reconcileEvery time.Duration) {
-	lastReconcile := time.Time{}
-
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-
-		if time.Since(lastReconcile) >= reconcileEvery {
-			rctx, rcancel := context.WithTimeout(ctx, claimTimeout)
-			res, err := reconciler.Reconcile(rctx)
-			rcancel()
-			lastReconcile = time.Now()
-			if err != nil && !errors.Is(err, context.Canceled) {
-				log.Error("reconcile", "err", err)
-			} else if res.StaleRecovered > 0 || res.ReadyMarkedFailed > 0 || res.DeleteRequeued > 0 {
-				log.Info("reconcile",
-					"stale_recovered", res.StaleRecovered,
-					"ready_marked_failed", res.ReadyMarkedFailed,
-					"delete_requeued", res.DeleteRequeued,
-				)
-			}
-		}
-
-		claimCtx, claimCancel := context.WithTimeout(ctx, claimTimeout)
-		job, err := svc.Claim(claimCtx, workerID, claimLease)
-		claimCancel()
-		if err != nil {
-			if !errors.Is(err, store.ErrNotFound) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-				log.Error("claim job", "err", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(idlePoll):
-			}
-			continue
-		}
-
-		log.Info("claimed job", "job_id", job.ID, "org_id", job.OrgID, "document_id", job.DocumentID, "operation", job.Operation)
-
-		base := observability.ExtractTraceparent(ctx, job.Traceparent)
-		jobCtx, jobCancel := context.WithTimeout(base, jobTimeout)
-		jobCtx, span := observability.Start(jobCtx, "ingest.job",
-			observability.AttrJobID.String(job.ID.String()),
-			observability.AttrOrgID.String(job.OrgID.String()),
-			observability.AttrOperation.String(job.Operation),
-		)
-		var procErr error
-		switch job.Operation {
-		case "index":
-			procErr = pipe.ProcessIndex(jobCtx, job, workerID)
-		case "delete":
-			procErr = pipe.ProcessDelete(jobCtx, job, workerID)
-		default:
-			procErr = providers.NewError(providers.KindInvalidRequest, "unknown job operation")
-		}
-		jobCancel()
-
-		finCtx, finCancel := context.WithTimeout(trace.ContextWithSpan(context.Background(), span), claimTimeout)
-		if procErr != nil {
-			var failErr error
-			if ingestion.IsPermanent(procErr) {
-				failErr = svc.FailPermanent(finCtx, job, workerID, procErr)
-			} else {
-				failErr = svc.Fail(finCtx, job, workerID, procErr)
-			}
-			finCancel()
-			observability.End(span, procErr)
-			if failErr != nil {
-				log.Error("fail job", "err", failErr, "job_id", job.ID, "proc_err", procErr.Error())
-			} else {
-				log.Error("job failed", "job_id", job.ID, "permanent", ingestion.IsPermanent(procErr), "err", procErr.Error())
-			}
-			continue
-		}
-
-		err = svc.Complete(finCtx, job.ID, workerID)
-		finCancel()
-		observability.End(span, err)
-		if err != nil {
-			log.Error("complete job", "err", err, "job_id", job.ID)
-		} else {
-			log.Info("completed job", "job_id", job.ID, "operation", job.Operation)
+func publishQueueGaugesOnce(ctx context.Context, db *postgres.Store) error {
+	rows, err := db.IngestionQueueDepth(ctx)
+	if err != nil {
+		return err
+	}
+	depths := map[string]float64{
+		"queued": 0, "retrying": 0, "running": 0, "succeeded": 0, "dead": 0,
+	}
+	for _, row := range rows {
+		if _, ok := depths[row.Status]; ok {
+			depths[row.Status] = float64(row.Depth)
 		}
 	}
+	for status, n := range depths {
+		observability.DefaultMetrics.SetQueueDepth(status, n)
+	}
+	age, err := db.OldestQueuedJobAgeSeconds(ctx)
+	if err != nil {
+		return err
+	}
+	observability.DefaultMetrics.SetQueueOldestAge(age)
+	return nil
 }

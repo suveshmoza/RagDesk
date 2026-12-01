@@ -28,7 +28,7 @@ func TestReconcileReadyWithoutChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := ingestion.NewReconciler(ingestion.ReconcileConfig{DB: s, Jobs: jobs.NewService(s)})
+	rec := ingestion.NewReconciler(ingestion.ReconcileConfig{DB: s, Jobs: s.Jobs()})
 	res, err := rec.Reconcile(ctx(t))
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestReconcileStuckDeletingRequeues(t *testing.T) {
 
 	rec := ingestion.NewReconciler(ingestion.ReconcileConfig{
 		DB:                 s,
-		Jobs:               jobs.NewService(s),
+		Jobs:               s.Jobs(),
 		StuckDeletingAfter: time.Nanosecond,
 	})
 	res, err := rec.Reconcile(ctx(t))
@@ -73,7 +73,7 @@ func TestReconcileStuckDeletingRequeues(t *testing.T) {
 	if res.DeleteRequeued < 1 {
 		t.Fatalf("DeleteRequeued=%d", res.DeleteRequeued)
 	}
-	active, err := jobs.NewService(s).CountActive(ctx(t), org.ID, doc.ID, "delete")
+	active, err := s.Jobs().CountActive(ctx(t), org.ID, doc.ID, "delete")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +108,8 @@ func TestLatestJobDeadForRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := jobs.NewService(s)
-	if _, err := svc.Enqueue(ctx(t), org.ID, doc.ID, "index"); err != nil {
+	svc := s.Jobs()
+	if _, err := svc.Enqueue(ctx(t), org.ID, doc.ID, jobs.OperationIndex, nil); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := svc.Claim(ctx(t), "w-dead", time.Minute)
@@ -119,10 +119,10 @@ func TestLatestJobDeadForRetry(t *testing.T) {
 	if claimed.DocumentID != doc.ID {
 		t.Fatalf("claimed unexpected doc %s", claimed.DocumentID)
 	}
-	if err := svc.FailPermanent(ctx(t), claimed, "w-dead", errTestDead); err != nil {
+	if err := svc.FailPermanent(ctx(t), &claimed, "w-dead", errTestDead); err != nil {
 		t.Fatal(err)
 	}
-	latest, err := svc.LatestForDocument(ctx(t), org.ID, doc.ID)
+	latest, err := svc.Latest(ctx(t), org.ID, doc.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

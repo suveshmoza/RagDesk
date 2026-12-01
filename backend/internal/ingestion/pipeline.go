@@ -77,7 +77,7 @@ func NewPipeline(cfg Config) (*Pipeline, error) {
 	}
 	jobsSvc := cfg.Jobs
 	if jobsSvc == nil {
-		jobsSvc = jobs.NewService(cfg.DB)
+		jobsSvc = cfg.DB.Jobs()
 	}
 	return &Pipeline{
 		db:               cfg.DB,

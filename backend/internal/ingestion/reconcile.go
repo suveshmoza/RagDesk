@@ -43,7 +43,7 @@ type ReconcileResult struct {
 func NewReconciler(cfg ReconcileConfig) *Reconciler {
 	jobsSvc := cfg.Jobs
 	if jobsSvc == nil && cfg.DB != nil {
-		jobsSvc = jobs.NewService(cfg.DB)
+		jobsSvc = cfg.DB.Jobs()
 	}
 	stuck := cfg.StuckDeletingAfter
 	if stuck <= 0 {
@@ -97,7 +97,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) (ReconcileResult, error) {
 		return out, err
 	}
 	for _, doc := range stuck {
-		if _, err := r.jobs.Enqueue(ctx, doc.OrgID, doc.ID, "delete"); err != nil {
+		if _, err := r.jobs.Enqueue(ctx, doc.OrgID, doc.ID, jobs.OperationDelete, nil); err != nil {
 			return out, err
 		}
 		out.DeleteRequeued++
