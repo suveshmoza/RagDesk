@@ -15,7 +15,6 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store"
-	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
 	"golang.org/x/sync/errgroup"
 )
@@ -133,9 +132,10 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		}
 	}
 
-	_, endStage := p.beginStage(ctx, job, StageNormalize)
-	canonical, err := Normalize(doc.RawContent)
-	endStage()
+	st := p.stages(job)
+	canonical, err := observability.Run(ctx, st, StageNormalize, func(context.Context) (string, error) {
+		return Normalize(doc.RawContent)
+	})
 	if err != nil {
 		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, string(document.StatusFailed), string(document.StatusIndexing))
 		result = "permanent"
@@ -150,9 +150,9 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		return err
 	}
 
-	_, endStage = p.beginStage(ctx, job, StageChunk)
-	specs, err := Chunk(canonical, p.chunkCfg)
-	endStage()
+	specs, err := observability.Run(ctx, st, StageChunk, func(context.Context) ([]ChunkSpec, error) {
+		return Chunk(canonical, p.chunkCfg)
+	})
 	if err != nil {
 		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, string(document.StatusFailed), string(document.StatusIndexing))
 		result = "permanent"
@@ -163,14 +163,10 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		return err
 	}
 
-	stageCtx, endStage := p.beginStage(ctx, job, StageStageChunks)
-	chunks, err := p.stageChunks(stageCtx, doc, specs)
-	endStage()
-	if err != nil {
-		result = classifyResult(err)
-		return err
-	}
-	if err := p.afterStage(StageStageChunks); err != nil {
+	chunks, err := observability.Run(ctx, st, StageStageChunks, func(c context.Context) ([]ChunkRow, error) {
+		return p.stageChunks(c, doc, specs)
+	})
+	if err := p.finishStage(StageStageChunks, err); err != nil {
 		result = classifyResult(err)
 		return err
 	}
@@ -179,10 +175,10 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		return err
 	}
 
-	stageCtx, endStage = p.beginStage(ctx, job, StageEmbed)
-	vectors, err := p.embedChunks(stageCtx, chunks)
-	endStage()
-	if err != nil {
+	vectors, err := observability.Run(ctx, st, StageEmbed, func(c context.Context) ([][]float32, error) {
+		return p.embedChunks(c, chunks)
+	})
+	if err := p.finishStage(StageEmbed, err); err != nil {
 		if lease := ctxErr(ctx); lease != nil {
 			result = classifyResult(lease)
 			return lease
@@ -193,15 +189,11 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		result = classifyResult(err)
 		return err
 	}
-	if err := p.afterStage(StageEmbed); err != nil {
-		result = classifyResult(err)
-		return err
-	}
 
-	stageCtx, endStage = p.beginStage(ctx, job, StageUpsert)
-	err = p.upsertVectors(stageCtx, doc, chunks, vectors)
-	endStage()
-	if err != nil {
+	err = observability.RunVoid(ctx, st, StageUpsert, func(c context.Context) error {
+		return p.upsertVectors(c, doc, chunks, vectors)
+	})
+	if err := p.finishStage(StageUpsert, err); err != nil {
 		if lease := ctxErr(ctx); lease != nil {
 			result = classifyResult(lease)
 			return lease
@@ -212,28 +204,20 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		result = classifyResult(err)
 		return err
 	}
-	if err := p.afterStage(StageUpsert); err != nil {
-		result = classifyResult(err)
-		return err
-	}
 
-	finCtx, endStage := p.beginStage(ctx, job, StageFinalize)
-	if err := p.db.MarkChunksIndexedByDocument(finCtx, job.OrgID, job.DocumentID); err != nil {
-		endStage()
-		result = "error"
-		return err
-	}
-	if err := p.db.UpdateDocumentStatus(finCtx, job.OrgID, job.DocumentID, string(document.StatusReady), string(document.StatusIndexing)); err != nil {
-		endStage()
-		if errors.Is(err, store.ErrNotFound) {
-			result = "permanent"
-			return permanentError{err: fmt.Errorf("document status changed; index obsolete")}
+	err = observability.RunVoid(ctx, st, StageFinalize, func(c context.Context) error {
+		if err := p.db.MarkChunksIndexedByDocument(c, job.OrgID, job.DocumentID); err != nil {
+			return err
 		}
-		result = "error"
-		return err
-	}
-	endStage()
-	if err := p.afterStage(StageFinalize); err != nil {
+		if err := p.db.UpdateDocumentStatus(c, job.OrgID, job.DocumentID, string(document.StatusReady), string(document.StatusIndexing)); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return permanentError{err: fmt.Errorf("document status changed; index obsolete")}
+			}
+			return err
+		}
+		return nil
+	})
+	if err := p.finishStage(StageFinalize, err); err != nil {
 		result = classifyResult(err)
 		return err
 	}
@@ -304,7 +288,7 @@ func (p *Pipeline) ProcessDelete(ctx context.Context, job *jobs.Job, workerID st
 	return nil
 }
 
-func (p *Pipeline) stageChunks(ctx context.Context, doc postgres.Document, specs []ChunkSpec) ([]postgres.Chunk, error) {
+func (p *Pipeline) stageChunks(ctx context.Context, doc Document, specs []ChunkSpec) ([]ChunkRow, error) {
 	info := p.emb.ModelInfo()
 
 	existing, err := p.db.ListChunksByDocument(ctx, doc.OrgID, doc.ID)
@@ -321,24 +305,18 @@ func (p *Pipeline) stageChunks(ctx context.Context, doc postgres.Document, specs
 		_ = p.vec.Delete(ctx, doc.OrgID, ids)
 	}
 
-	rows := make([]postgres.InsertChunksParams, len(specs))
+	rows := make([]NewChunk, len(specs))
 	for i, spec := range specs {
-		id := uuid.New()
-		var heading *string
-		if spec.HeadingPath != "" {
-			h := spec.HeadingPath
-			heading = &h
-		}
-		rows[i] = postgres.InsertChunksParams{
-			ID:                id,
+		rows[i] = NewChunk{
+			ID:                uuid.New(),
 			OrgID:             doc.OrgID,
 			DocumentID:        doc.ID,
-			VectorID:          VectorID(doc.OrgID, doc.ID, int(doc.Version), spec.Index),
+			VectorID:          VectorID(doc.OrgID, doc.ID, doc.Version, spec.Index),
 			Content:           spec.Content,
 			ContentHash:       spec.ContentHash,
-			TokenCount:        int32(spec.TokenCount),
-			HeadingPath:       heading,
-			ChunkIndex:        int32(spec.Index),
+			TokenCount:        spec.TokenCount,
+			HeadingPath:       spec.HeadingPath,
+			ChunkIndex:        spec.Index,
 			ChunkerVersion:    p.chunkCfg.Version,
 			EmbeddingProvider: info.Provider,
 			EmbeddingModel:    info.Model,
@@ -357,7 +335,7 @@ func (p *Pipeline) stageChunks(ctx context.Context, doc postgres.Document, specs
 	return p.db.ListChunksByDocument(ctx, doc.OrgID, doc.ID)
 }
 
-func (p *Pipeline) embedChunks(ctx context.Context, chunks []postgres.Chunk) ([][]float32, error) {
+func (p *Pipeline) embedChunks(ctx context.Context, chunks []ChunkRow) ([][]float32, error) {
 	if len(chunks) == 0 {
 		return nil, permanentError{err: ErrEmptyContent}
 	}
@@ -403,17 +381,13 @@ func (p *Pipeline) embedChunks(ctx context.Context, chunks []postgres.Chunk) ([]
 	return out, nil
 }
 
-func (p *Pipeline) upsertVectors(ctx context.Context, doc postgres.Document, chunks []postgres.Chunk, vectors [][]float32) error {
+func (p *Pipeline) upsertVectors(ctx context.Context, doc Document, chunks []ChunkRow, vectors [][]float32) error {
 	if len(chunks) != len(vectors) {
 		return providers.NewError(providers.KindInvalidRequest, "chunk/vector length mismatch")
 	}
 	info := p.emb.ModelInfo()
 	recs := make([]vector.Record, len(chunks))
 	for i, c := range chunks {
-		heading := ""
-		if c.HeadingPath != nil {
-			heading = *c.HeadingPath
-		}
 		recs[i] = vector.Record{
 			ID:     c.ID,
 			Vector: vectors[i],
@@ -421,8 +395,8 @@ func (p *Pipeline) upsertVectors(ctx context.Context, doc postgres.Document, chu
 				ChunkID:         c.ID,
 				DocumentID:      doc.ID,
 				OrgID:           doc.OrgID,
-				HeadingPath:     heading,
-				DocumentVersion: int(doc.Version),
+				HeadingPath:     c.HeadingPath,
+				DocumentVersion: doc.Version,
 				ChunkerVersion:  c.ChunkerVersion,
 				EmbeddingModel:  info.Model,
 			},
@@ -476,6 +450,29 @@ func (p *Pipeline) afterStage(stage string) error {
 		return nil
 	}
 	return p.AfterStage(stage)
+}
+
+func (p *Pipeline) stages(job *jobs.Job) observability.Stages {
+	return observability.Stages{
+		Prefix: "ingest",
+		Log:    p.log,
+		Observe: func(ctx context.Context, name string, d time.Duration) {
+			p.stageDuration(ctx, job, name, d)
+		},
+		MetricsObserve: func(name string, d time.Duration) {
+			if job != nil {
+				observability.DefaultMetrics.ObserveIngestionStage(string(job.Operation), name, d)
+			}
+		},
+	}
+}
+
+// finishStage runs the optional AfterStage hook after a successful stage, or returns stageErr.
+func (p *Pipeline) finishStage(stage string, stageErr error) error {
+	if stageErr != nil {
+		return stageErr
+	}
+	return p.afterStage(stage)
 }
 
 func ctxErr(ctx context.Context) error {
