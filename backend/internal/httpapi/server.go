@@ -26,15 +26,27 @@ var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 type DBChecker func(ctx context.Context) error
 
 // NewMux builds the HTTP handler tree for the API process.
-// pipeline may be nil; POST /api/v1/queries then returns 503.
+// db must be non-nil. pipeline may be nil; POST /api/v1/queries then returns 503.
 func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres.Store, pipeline *QueryPipeline) http.Handler {
+	if db == nil {
+		return NewMuxWithoutDB(cfg, log, checkDB)
+	}
+	return buildMux(cfg, log, checkDB, newRouteHandlers(cfg, log, db, pipeline))
+}
+
+// NewMuxWithoutDB builds auth-wall routes for unit tests that do not need a store.
+// Handlers fail closed (401/503) because services are nil.
+func NewMuxWithoutDB(cfg config.Config, log *slog.Logger, checkDB DBChecker) http.Handler {
+	return buildMux(cfg, log, checkDB, newStubRouteHandlers(cfg))
+}
+
+func buildMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, h routeHandlers) http.Handler {
 	loginLimiter := newLoginLimiter(defaultLoginLimit, defaultLoginWindow)
 	uploadLimiter := newLoginLimiter(defaultUploadLimit, defaultUploadWindow)
 	queryLimiter := newLoginLimiter(defaultQueryLimit, defaultQueryWindow)
 	feedbackLimiter := newLoginLimiter(defaultFeedbackLimit, defaultFeedbackWindow)
 	trustedProxies := parseTrustedProxies(cfg.HTTP.TrustedProxies)
 
-	h := newRouteHandlers(cfg, log, db, pipeline)
 	var sessions SessionResolver
 	if h.sessions != nil {
 		sessions = h.sessions

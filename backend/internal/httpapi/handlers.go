@@ -27,28 +27,29 @@ type routeHandlers struct {
 	dashboard *dashboard.DashboardHandler
 }
 
-func newRouteHandlers(cfg config.Config, log *slog.Logger, db *postgres.Store, pipeline *QueryPipeline) routeHandlers {
+func newStubRouteHandlers(cfg config.Config) routeHandlers {
 	cookies := cookieOpts(cfg)
-	queryCfg := query.HandlerConfig{
-		MaxQuestionChars:       cfg.Retrieval.MaxQuestionChars,
-		MaxTokens:              cfg.Generation.MaxTokens,
-		PromptVersion:          cfg.Generation.PromptVersion,
-		CostPromptUSDPer1M:     cfg.Dashboard.CostPromptUSDPer1M,
-		CostCompletionUSDPer1M: cfg.Dashboard.CostCompletionUSDPer1M,
-	}
-	out := routeHandlers{
+	return routeHandlers{
 		auth:      auth.NewHandler(nil, cookies),
 		document:  document.NewDocumentHandler(nil, cfg.HTTP.MaxUploadBytes),
 		feedback:  feedback.NewFeedbackHandler(nil),
 		dashboard: dashboard.NewDashboardHandler(dashboard.HandlerConfig{MaxRangeDays: cfg.Dashboard.MaxRangeDays}),
-		query:     query.NewQueryHandler(queryCfg),
+		query: query.NewQueryHandler(query.HandlerConfig{
+			MaxQuestionChars:       cfg.Retrieval.MaxQuestionChars,
+			MaxTokens:              cfg.Generation.MaxTokens,
+			PromptVersion:          cfg.Generation.PromptVersion,
+			CostPromptUSDPer1M:     cfg.Dashboard.CostPromptUSDPer1M,
+			CostCompletionUSDPer1M: cfg.Dashboard.CostCompletionUSDPer1M,
+		}),
 	}
-	if db == nil {
-		return out
-	}
+}
 
+func newRouteHandlers(cfg config.Config, log *slog.Logger, db *postgres.Store, pipeline *QueryPipeline) routeHandlers {
+	cookies := cookieOpts(cfg)
 	queries := db.Queries()
-	out.sessions = auth.NewService(authrepo.NewRepository(queries))
+	out := routeHandlers{
+		sessions: auth.NewService(authrepo.NewRepository(queries)),
+	}
 	out.auth = auth.NewHandler(out.sessions, cookies)
 	out.document = document.NewDocumentHandler(
 		document.NewService(documentrepo.NewDocumentRepository(queries), document.JobsFrom(db.Jobs())).
@@ -76,7 +77,13 @@ func newRouteHandlers(cfg config.Config, log *slog.Logger, db *postgres.Store, p
 		assemble = pipeline.Assemble
 		generator = pipeline.LLM
 	}
-	queryCfg.Service = query.NewService(queryrepo.NewQueryRepository(queries), retrieve, assemble, generator, log)
-	out.query = query.NewQueryHandler(queryCfg)
+	out.query = query.NewQueryHandler(query.HandlerConfig{
+		Service:                query.NewService(queryrepo.NewQueryRepository(queries), retrieve, assemble, generator, log),
+		MaxQuestionChars:       cfg.Retrieval.MaxQuestionChars,
+		MaxTokens:              cfg.Generation.MaxTokens,
+		PromptVersion:          cfg.Generation.PromptVersion,
+		CostPromptUSDPer1M:     cfg.Dashboard.CostPromptUSDPer1M,
+		CostCompletionUSDPer1M: cfg.Dashboard.CostCompletionUSDPer1M,
+	})
 	return out
 }
