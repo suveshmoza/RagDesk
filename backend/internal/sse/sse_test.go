@@ -1,4 +1,4 @@
-package httpapi
+package sse
 
 import (
 	"net/http"
@@ -9,7 +9,7 @@ import (
 
 func TestSSEWriterSequence(t *testing.T) {
 	rec := httptest.NewRecorder()
-	w, err := newSSEWriter(rec)
+	w, err := NewSSEWriter(rec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,3 +33,20 @@ func TestSSEWriterSequence(t *testing.T) {
 		t.Fatalf("content-type=%q", ct)
 	}
 }
+
+func TestSSEWriterRequiresFlusher(t *testing.T) {
+	w := &nonFlusher{header: make(http.Header)}
+	_, err := NewSSEWriter(w)
+	if err == nil {
+		t.Fatal("expected error without Flusher")
+	}
+}
+
+type nonFlusher struct {
+	header http.Header
+	code   int
+}
+
+func (n *nonFlusher) Header() http.Header         { return n.header }
+func (n *nonFlusher) Write(b []byte) (int, error) { return len(b), nil }
+func (n *nonFlusher) WriteHeader(status int)      { n.code = status }
