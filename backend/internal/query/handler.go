@@ -88,6 +88,8 @@ func (h *QueryHandler) CreateQuery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
+	stop := sink.StartHeartbeat(r.Context(), sse.DefaultHeartbeat)
+	defer stop()
 	h.service.Stream(r.Context(), q, in, sink)
 }
 

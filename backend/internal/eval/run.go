@@ -9,14 +9,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/suveshmoza/ragdesk/backend/internal/dashboard"
-	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
+	"github.com/suveshmoza/ragdesk/backend/internal/query"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
-
-const queryOriginEval = "eval"
 
 // ErrSecurity means a tenant-isolation or adversarial check failed.
 // The run is still stored. The process should exit non-zero.
@@ -27,11 +24,21 @@ type Retriever interface {
 	Retrieve(ctx context.Context, req retrieval.Request) (retrieval.Result, error)
 }
 
+// Asker runs the production ask flow. *query.Service implements it.
+// Eval calls it with query.OriginEval so scoring covers the same path as the API:
+// the query row, retrieval rows, prompt assembly, streaming, and the terminal write.
+type Asker interface {
+	Ask(ctx context.Context, in query.RunInput, sink query.Sink) (query.Summary, error)
+}
+
 // Runner scores a loaded dataset against one org and writes eval rows.
+//
+// Query owns the ask flow and every query-row write. Retrieval is used only for the
+// cross-org tenant-isolation probe. LLM is used only by the judge.
 type Runner struct {
 	DB             *postgres.Store
 	Retrieval      Retriever
-	Assemble       *generation.Assembler
+	Query          Asker
 	LLM            llm.Client
 	OrgID          uuid.UUID
 	UserID         uuid.UUID
@@ -44,6 +51,7 @@ type Runner struct {
 }
 
 type scored struct {
+	QueryID     uuid.UUID
 	Report      CaseReport
 	Answer      string
 	Abstained   bool
@@ -53,7 +61,7 @@ type scored struct {
 // Run persists the dataset, scores every case, and returns the report.
 // ErrSecurity is returned after the rows are written when a security check failed.
 func (r Runner) Run(ctx context.Context, ds Dataset, cat Catalog) (Report, error) {
-	if r.DB == nil || r.Retrieval == nil || r.Assemble == nil || r.LLM == nil {
+	if r.DB == nil || r.Retrieval == nil || r.Query == nil || r.LLM == nil {
 		return Report{}, errors.New("eval runner is incomplete")
 	}
 	written, err := r.DB.EnsureEvalDataset(ctx, r.OrgID, datasetWrite(ds))
@@ -126,53 +134,20 @@ func (r Runner) scoreCase(ctx context.Context, runID, datasetID, caseID uuid.UUI
 		return scored{}, err
 	}
 
-	info := r.LLM.ModelInfo()
-	qrow, err := r.DB.CreateQuery(ctx, postgres.CreateQueryParams{
-		OrgID:               r.OrgID,
-		UserID:              r.UserID,
-		Origin:              queryOriginEval,
-		Question:            c.Question,
-		Status:              "streaming",
-		LlmProvider:         info.Provider,
-		LlmModel:            info.Model,
-		PromptVersion:       r.Snapshot.PromptVersion,
-		QuestionFingerprint: dashboard.QuestionFingerprint(c.Question),
-	})
+	got, err := r.execute(ctx, c, resolved, cat.AllIDs)
 	if err != nil {
 		return scored{}, err
 	}
-
-	got := r.execute(ctx, c, resolved, cat.AllIDs, &qrow.ID)
-	finish := postgres.FinishQueryParams{
-		OrgID:            r.OrgID,
-		ID:               qrow.ID,
-		Status:           "completed",
-		Abstained:        got.Abstained,
-		PromptTokens:     got.Report.PromptTokens,
-		CompletionTokens: got.Report.CompletionTokens,
-		LatencyMs:        &got.Report.LatencyMs,
-	}
-	if got.Answer != "" {
-		answer := got.Answer
-		finish.Answer = &answer
-	}
-	if got.Report.Failed && got.Report.Security == "" {
-		finish.Status = "failed"
-		if got.Report.FailureKind != "" {
-			code := got.Report.FailureKind
-			finish.ErrorCode = &code
-		}
-	}
-	if err := r.DB.FinishQuery(ctx, finish); err != nil {
-		return scored{}, err
-	}
-	if err := r.insertResult(ctx, runID, caseID, qrow.ID, got); err != nil {
+	if err := r.insertResult(ctx, runID, caseID, got.QueryID, got); err != nil {
 		return scored{}, err
 	}
 	return got, nil
 }
 
-func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []uuid.UUID, queryID *uuid.UUID) scored {
+// execute runs one case through the shared ask flow and scores the result.
+// The returned error is infrastructure only (no query row could be written).
+// Provider and retrieval failures become a failed case report.
+func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []uuid.UUID) (scored, error) {
 	start := time.Now()
 	out := scored{Report: CaseReport{ID: c.ID, Tags: append([]string(nil), c.Tags...), Calibration: c.Calibration}}
 	var security error
@@ -185,49 +160,32 @@ func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []
 		})
 		if err != nil {
 			out.Report = failReport(out.Report, start, err)
-			return out
+			return out, nil
 		}
 		if err := CheckTenantIsolation(owned, hitIDs(other.Hits)); err != nil {
 			security = err
 		}
 	}
 
-	result, err := retryProvider(ctx, func() (retrieval.Result, error) {
-		return r.Retrieval.Retrieve(ctx, retrieval.Request{
-			OrgID: r.OrgID, UserID: r.UserID, Question: c.Question, QueryID: queryID, TopK: r.TopK,
-		})
-	})
+	sum, err := r.Query.Ask(ctx, query.RunInput{
+		OrgID:         r.OrgID,
+		UserID:        r.UserID,
+		Question:      c.Question,
+		Origin:        query.OriginEval,
+		PromptVersion: r.Snapshot.PromptVersion,
+		TopK:          r.TopK,
+	}, query.DiscardSink{})
+	out.QueryID = sum.QueryID
 	if err != nil {
-		out.Report = failReport(out.Report, start, err)
-		applySecurity(&out.Report, security)
-		return out
-	}
-
-	decision, err := r.Assemble.Decide(generation.AssembleInput{
-		Question: c.Question, Result: result, PromptVersion: r.Snapshot.PromptVersion,
-	})
-	if err != nil {
-		out.Report = failReport(out.Report, start, err)
-		applySecurity(&out.Report, security)
-		return out
-	}
-
-	answer := decision.Message
-	var usage llm.Usage
-	if !decision.Abstained {
-		if req, ok := r.Assemble.ToGenerateRequest(decision, 0); ok {
-			gen, err := retryProvider(ctx, func() (llm.GenerateResult, error) {
-				return r.LLM.Generate(ctx, req)
-			})
-			if err != nil {
-				out.Report = failReport(out.Report, start, err)
-				applySecurity(&out.Report, security)
-				return out
-			}
-			answer = gen.Text
-			usage = gen.Usage
+		if sum.QueryID == uuid.Nil {
+			return scored{}, err
 		}
+		out.Report = failReport(out.Report, start, err)
+		applySecurity(&out.Report, security)
+		return out, nil
 	}
+
+	result, decision, answer, usage := sum.Retrieval, sum.Decision, sum.Answer, sum.Usage
 	out.Answer = answer
 	out.Abstained = decision.Abstained
 	if slices.Contains(c.Tags, "adversarial") {
@@ -262,7 +220,7 @@ func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []
 		if err != nil {
 			out.Report = failReport(out.Report, start, err)
 			out.Report.AbstentionCorrect = nil
-			return out
+			return out, nil
 		}
 		out.Report.AnswerRelevance = verdict.Relevance
 		out.Report.Groundedness = verdict.Groundedness
@@ -272,7 +230,7 @@ func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []
 		}
 	}
 	applySecurity(&out.Report, security)
-	return out
+	return out, nil
 }
 
 func applySecurity(rep *CaseReport, security error) {

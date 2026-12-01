@@ -8,6 +8,7 @@ import (
 
 const (
 	OriginLive = "live"
+	OriginEval = "eval"
 
 	StatusStreaming = "streaming"
 	StatusCompleted = "completed"

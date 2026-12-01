@@ -2,88 +2,60 @@ package query
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
-	"github.com/suveshmoza/ragdesk/backend/internal/llm"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
-	"go.opentelemetry.io/otel/codes"
 )
 
 // Stream runs retrieval, assembly, and model output for a query created by Start.
-func (s *Service) Stream(ctx context.Context, q Query, in RunInput, sink Sink) {
-	started := time.Now()
+// Every exit goes through one deferred classification, so the row always reaches a terminal state.
+func (s *Service) Stream(ctx context.Context, q Query, in RunInput, sink Sink) Summary {
 	ctx, span := observability.Start(ctx, "query.stream",
 		observability.AttrQueryID.String(q.ID.String()),
 		observability.AttrOrgID.String(q.OrgID.String()),
 	)
 	defer span.End()
-	info := s.llm.ModelInfo()
-	var sawToken bool
-	noteToken := func() {
-		if sawToken {
-			return
-		}
-		sawToken = true
-		observability.DefaultMetrics.QueryTTFT.Observe(time.Since(started).Seconds())
-	}
 
-	finish := func(f Finish) {
-		outcome := queryOutcome(f)
-		observability.DefaultMetrics.ObserveQuery(outcome, time.Since(started))
-		if outcome == observability.OutcomeError {
-			span.SetStatus(codes.Error, "error")
-		}
-		if f.PromptTokens > 0 || f.CompletionTokens > 0 {
-			cost := float64(f.PromptTokens)*in.CostPromptUSDPer1M/1_000_000 +
-				float64(f.CompletionTokens)*in.CostCompletionUSDPer1M/1_000_000
-			observability.DefaultMetrics.ObserveCost(info.Provider, info.Model, cost)
-		}
-		s.finish(ctx, q.OrgID, q.ID, started, f)
-	}
+	x := s.newSession(q, in, span)
+	err := x.run(ctx, sink)
+	o := x.classify(ctx, err)
+	x.finish(ctx, o)
+	return x.summary(o, err)
+}
 
-	emitError := func(code, message string) {
-		_ = sink.Event("error", map[string]any{
-			"code":    code,
-			"message": message,
-		})
-	}
-
+// run is the linear ask flow. It returns nil only when the done event was sent.
+func (x *session) run(ctx context.Context, sink Sink) error {
+	q := x.q
 	queryID := q.ID
-	retr, err := s.retrieve.Retrieve(ctx, retrieval.Request{
+	retr, err := x.s.retrieve.Retrieve(ctx, retrieval.Request{
 		OrgID:    q.OrgID,
 		UserID:   q.UserID,
 		Question: q.Question,
 		QueryID:  &queryID,
+		TopK:     x.in.TopK,
 	})
 	if err != nil {
-		code, msg, status := mapQueryErr(err)
-		if code == CodeInternal || code == CodeInvalidRequest {
-			if providers.KindOf(err) != providers.KindInvalidRequest {
-				code = CodeRetrievalFailed
-				msg = "retrieval failed"
-			}
-		}
-		emitError(code, msg)
-		finish(Finish{Status: status, ErrorCode: code})
-		return
+		return x.failRetrieval(sink, err)
 	}
+	x.retr = retr
 
 	_, asmSpan := observability.Start(ctx, "query.assemble")
-	decision, err := s.assemble.Decide(generation.AssembleInput{
-		Question: q.Question,
-		Result:   retr,
+	decision, err := x.s.assemble.Decide(generation.AssembleInput{
+		Question:      q.Question,
+		Result:        retr,
+		PromptVersion: x.in.PromptVersion,
 	})
 	observability.End(asmSpan, err)
 	if err != nil {
-		emitError(CodeInternal, "failed to assemble prompt")
-		finish(Finish{Status: StatusFailed, ErrorCode: CodeInternal})
-		return
+		return x.fail(sink, CodeInternal, "failed to assemble prompt", StatusFailed, err)
 	}
+	x.decision = decision
+	x.abstained = decision.Abstained
 	score := decision.AnswerabilityScore
+	x.score = &score
 
 	meta := map[string]any{
 		"query_id":            q.ID.String(),
@@ -97,146 +69,76 @@ func (s *Service) Stream(ctx context.Context, q Query, in RunInput, sink Sink) {
 		meta["abstain_reason"] = string(decision.Reason)
 	}
 	if err := sink.Event("meta", meta); err != nil {
-		finish(Finish{
-			Status:             StatusCancelled,
-			ErrorCode:          CodeCancelled,
-			AnswerabilityScore: &score,
-			Abstained:          decision.Abstained,
-		})
-		return
+		return errClientGone
 	}
 
 	if decision.Abstained {
-		span.SetAttributes(observability.AttrAbstainReason.String(string(decision.Reason)))
-		noteToken()
-		if err := sink.Event("token", map[string]any{"text": decision.Message}); err != nil {
-			finish(cancelled(decision.Message, &score, true))
-			return
+		x.span.SetAttributes(observability.AttrAbstainReason.String(string(decision.Reason)))
+		if err := x.token(sink, decision.Message); err != nil {
+			return err
 		}
-		latency := time.Since(started).Milliseconds()
-		if err := sink.Event("done", donePayload(StatusCompleted, 0, 0, latency, decision, true, generation.CitationReport{Correctness: 1})); err != nil {
-			finish(cancelled(decision.Message, &score, true))
-			return
-		}
-		finish(Finish{
-			Status:             StatusCompleted,
-			Answer:             decision.Message,
-			AnswerabilityScore: &score,
-			Abstained:          true,
-		})
-		return
+		return x.done(sink)
 	}
 
-	genReq, ok := s.assemble.ToGenerateRequest(decision, in.MaxTokens)
+	genReq, ok := x.s.assemble.ToGenerateRequest(decision, x.in.MaxTokens)
 	if !ok {
-		emitError(CodeInternal, "unexpected abstain after decide")
-		finish(Finish{Status: StatusFailed, ErrorCode: CodeInternal, AnswerabilityScore: &score})
-		return
+		return x.fail(sink, CodeInternal, "unexpected abstain after decide", StatusFailed, nil)
 	}
-
-	events, err := s.llm.Stream(ctx, genReq)
+	events, err := x.s.llm.Stream(ctx, genReq)
 	if err != nil {
-		code, msg, status := mapQueryErr(err)
-		emitError(code, msg)
-		finish(Finish{Status: status, ErrorCode: code, AnswerabilityScore: &score})
-		return
+		return x.failProvider(sink, err)
 	}
 
-	cites := newCitationTracker(decision.CitationIDs, retr.Selected)
-	var answer strings.Builder
-	var usage llm.Usage
-
-	emitNewCitations := func() error {
-		for _, src := range cites.Update(answer.String()) {
-			if err := sink.Event("citation", src.SSEPayload()); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
+	x.cites = newCitationTracker(decision.CitationIDs, retr.Selected)
 	for ev := range events {
 		if ctx.Err() != nil {
-			finish(cancelledUsage(answer.String(), usage, &score))
-			return
+			return errClientGone
 		}
 		if ev.Err != nil {
 			if ctx.Err() != nil || isCancel(ev.Err) {
-				finish(cancelledUsage(answer.String(), usage, &score))
-				return
+				return errClientGone
 			}
-			code, msg, status := mapQueryErr(ev.Err)
-			emitError(code, msg)
-			finish(Finish{
-				Status:             status,
-				Answer:             answer.String(),
-				PromptTokens:       usage.PromptTokens,
-				CompletionTokens:   usage.CompletionTokens,
-				ErrorCode:          code,
-				AnswerabilityScore: &score,
-			})
-			return
+			return x.failProvider(sink, ev.Err)
 		}
 		if ev.Token != nil {
-			noteToken()
-			tok := *ev.Token
-			answer.WriteString(tok)
-			if err := sink.Event("token", map[string]any{"text": tok}); err != nil {
-				finish(cancelledUsage(answer.String(), usage, &score))
-				return
+			if err := x.token(sink, *ev.Token); err != nil {
+				return err
 			}
-			if err := emitNewCitations(); err != nil {
-				finish(cancelledUsage(answer.String(), usage, &score))
-				return
+			if err := x.citations(sink); err != nil {
+				return err
 			}
 		}
 		if ev.Done != nil {
-			usage = *ev.Done
+			x.usage = *ev.Done
 		}
 	}
-
 	if ctx.Err() != nil {
-		finish(cancelledUsage(answer.String(), usage, &score))
-		return
+		return errClientGone
 	}
-	if err := emitNewCitations(); err != nil {
-		finish(cancelledUsage(answer.String(), usage, &score))
-		return
+	if err := x.citations(sink); err != nil {
+		return err
 	}
-	rep := cites.Report()
-	latency := time.Since(started).Milliseconds()
-	if err := sink.Event("done", donePayload(StatusCompleted, usage.PromptTokens, usage.CompletionTokens, latency, decision, false, rep)); err != nil {
-		finish(cancelledUsage(answer.String(), usage, &score))
-		return
-	}
-	finish(Finish{
-		Status:             StatusCompleted,
-		Answer:             answer.String(),
-		PromptTokens:       usage.PromptTokens,
-		CompletionTokens:   usage.CompletionTokens,
-		AnswerabilityScore: &score,
-	})
+	return x.done(sink)
 }
 
-func cancelled(answer string, score *float64, abstained bool) Finish {
-	return Finish{
-		Status:             StatusCancelled,
-		Answer:             answer,
-		ErrorCode:          CodeCancelled,
-		AnswerabilityScore: score,
-		Abstained:          abstained,
+// failRetrieval keeps invalid_request only for a bad question that slipped past validation.
+func (x *session) failRetrieval(sink Sink, err error) error {
+	code, msg, status := mapQueryErr(err)
+	if (code == CodeInternal || code == CodeInvalidRequest) && providers.KindOf(err) != providers.KindInvalidRequest {
+		code, msg = CodeRetrievalFailed, "retrieval failed"
 	}
+	return x.fail(sink, code, msg, status, err)
 }
 
-func cancelledUsage(answer string, usage llm.Usage, score *float64) Finish {
-	return Finish{
-		Status:             StatusCancelled,
-		Answer:             answer,
-		PromptTokens:       usage.PromptTokens,
-		CompletionTokens:   usage.CompletionTokens,
-		ErrorCode:          CodeCancelled,
-		AnswerabilityScore: score,
+// done sends the final event. The answer is complete once it has been sent.
+func (x *session) done(sink Sink) error {
+	rep := x.cites.Report()
+	latency := time.Since(x.started).Milliseconds()
+	payload := donePayload(StatusCompleted, x.usage.PromptTokens, x.usage.CompletionTokens, latency, x.decision, x.abstained, rep)
+	if err := sink.Event("done", payload); err != nil {
+		return errClientGone
 	}
+	return nil
 }
 
 func donePayload(status string, promptTokens, completionTokens int, latencyMs int64, decision generation.Decision, abstained bool, rep generation.CitationReport) map[string]any {
@@ -251,37 +153,4 @@ func donePayload(status string, promptTokens, completionTokens int, latencyMs in
 		"citations_emitted":    len(rep.Valid),
 		"citations_discarded":  len(rep.Invalid) + rep.Malformed,
 	}
-}
-
-func isCancel(err error) bool {
-	kind := providers.KindOf(err)
-	return kind == providers.KindCanceled || kind == providers.KindCancelled
-}
-
-func mapQueryErr(err error) (code, message, status string) {
-	switch providers.KindOf(err) {
-	case providers.KindTimeout:
-		return CodeProviderTimeout, "provider timed out", StatusFailed
-	case providers.KindCanceled, providers.KindCancelled:
-		return CodeCancelled, "cancelled", StatusCancelled
-	case providers.KindUnavailable, providers.KindRateLimit:
-		return CodeProviderUnavailable, "provider unavailable", StatusFailed
-	case providers.KindInvalidRequest:
-		return CodeInvalidRequest, "invalid request", StatusFailed
-	default:
-		return CodeInternal, "internal error", StatusFailed
-	}
-}
-
-func queryOutcome(f Finish) string {
-	if f.Status == StatusCancelled {
-		return observability.OutcomeCancelled
-	}
-	if f.Abstained && f.Status == StatusCompleted {
-		return observability.OutcomeAbstained
-	}
-	if f.Status == StatusCompleted {
-		return observability.OutcomeAnswered
-	}
-	return observability.OutcomeError
 }

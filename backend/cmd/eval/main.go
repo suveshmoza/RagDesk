@@ -16,6 +16,8 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/database/queryrepo"
+	"github.com/suveshmoza/ragdesk/backend/internal/query"
 	"github.com/suveshmoza/ragdesk/backend/internal/retrieval"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 	"github.com/suveshmoza/ragdesk/backend/internal/wiring"
@@ -112,9 +114,11 @@ func run() error {
 		return err
 	}
 
+	asker := query.NewService(queryrepo.NewQueryRepository(db.Queries()), eval.WithRetry(ret), asm, eval.WithRetryLLM(llmClient), log)
+
 	info := llmClient.ModelInfo()
 	runner := eval.Runner{
-		DB: db, Retrieval: ret, Assemble: asm, LLM: llmClient,
+		DB: db, Retrieval: ret, Query: asker, LLM: llmClient,
 		OrgID: org.ID, UserID: user.ID, OtherOrgID: uuid.New(),
 		TopK: cfg.Retrieval.TopK, JudgeOn: judgeOn,
 		PromptRate: cfg.Dashboard.CostPromptUSDPer1M, CompletionRate: cfg.Dashboard.CostCompletionUSDPer1M,
