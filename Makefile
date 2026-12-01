@@ -1,6 +1,6 @@
 .PHONY: setup up up-observe up-ollama down reset migrate migrate-down bootstrap run-migrate seed \
 	test test-backend test-frontend test-integration test-e2e \
-	lint fmt check build-frontend doctor smoke eval \
+	lint fmt check build-frontend doctor smoke eval eval-strict pin-eval-baseline verify-observe \
 	compose-config wait-api wait-frontend sqlc
 
 COMPOSE := docker compose
@@ -107,9 +107,23 @@ smoke: ## Critical-path API smoke against local stack
 	curl -fsS "http://127.0.0.1:$${API_PORT}/health/ready" >/dev/null && \
 	echo "smoke ok"
 
+verify-observe: ## Phase 10 exit: health + Jaeger/Grafana/Prometheus endpoints
+	@chmod +x ./scripts/verify-observe.sh
+	./scripts/verify-observe.sh
+
 eval: ## Score seed-data/eval/v2 in-process. Needs Postgres and the configured providers.
 	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
 	cd backend && go run ./cmd/eval --dataset ../seed-data/eval/v2 --out ../eval-report.json
+
+eval-strict: ## Eval with --strict-baseline (BASELINE=path required)
+	@if [ -z "$${BASELINE:-}" ]; then echo "Set BASELINE=path/to/baseline.json"; exit 1; fi
+	@if [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	cd backend && go run ./cmd/eval --dataset ../seed-data/eval/v2 --out ../eval-report.json \
+		--baseline "$${BASELINE}" --strict-baseline
+
+pin-eval-baseline: ## Write seed-data/eval/baseline.json from eval-report.json
+	@chmod +x ./scripts/pin-eval-baseline.sh
+	./scripts/pin-eval-baseline.sh
 
 test: test-backend test-frontend
 

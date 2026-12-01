@@ -1,0 +1,10 @@
+{
+  "precision_at_k": 0.0,
+  "recall_at_k": 0.0,
+  "mrr": 0.0,
+  "abstention_accuracy": 0.0,
+  "citation_correctness": 0.0,
+  "tenant_leaks": 0,
+  "prompt_leaks": 0,
+  "cases": {}
+}

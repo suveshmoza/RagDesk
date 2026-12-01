@@ -148,4 +148,12 @@ Save a good report as JSON in this shape:
 
 Pass it with `--baseline`. The runner prints each average as `old -> new` and lists cases whose search numbers changed. Compare runs that differ in only the one setting you changed.
 
-Security regressions can already fail with `--baseline path.json --strict-baseline` (tenant/prompt leak counts only). A pinned baseline file in git and CI gates on precision/recall drops still wait for a clean local run and Shared threshold choices.
+Security regressions can already fail with `--baseline path.json --strict-baseline`. Helpers:
+
+```bash
+make eval
+make pin-eval-baseline          # writes seed-data/eval/baseline.json from eval-report.json
+make eval-strict BASELINE=seed-data/eval/baseline.json
+```
+
+`seed-data/eval/baseline.example.json` shows the schema.
