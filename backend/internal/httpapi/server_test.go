@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -33,9 +32,9 @@ func TestHealthLive(t *testing.T) {
 	}
 }
 
-func TestHealthReadySkippedDB(t *testing.T) {
+func TestHealthReadyMissingDatabaseURL(t *testing.T) {
 	cfg := config.Config{
-		Provider: config.Provider{Vector: config.Vector{Name: "qdrant", QdrantURL: "http://localhost:6333"}},
+		Provider: config.Provider{Vector: config.Vector{Name: config.VectorPGVector}},
 		AppEnv:   "test",
 		LogLevel: "info",
 		Shutdown: time.Second,
@@ -46,15 +45,8 @@ func TestHealthReadySkippedDB(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body["status"] != "ready" {
-		t.Fatalf("body status = %#v", body["status"])
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
 	}
 }
 

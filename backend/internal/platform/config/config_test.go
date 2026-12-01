@@ -21,9 +21,6 @@ func setLocalDefaults(t *testing.T) {
 	t.Setenv("LLM_MODEL", "llama3.2")
 	t.Setenv("OLLAMA_BASE_URL", "http://localhost:11434")
 	t.Setenv("OPENAI_API_KEY", "")
-	t.Setenv("ANTHROPIC_API_KEY", "")
-	t.Setenv("PINECONE_API_KEY", "")
-	t.Setenv("PINECONE_INDEX", "")
 	t.Setenv("EMBEDDING_DIMENSION", "")
 }
 
@@ -101,16 +98,14 @@ func TestLoadRequiresDatabaseURL(t *testing.T) {
 	}
 }
 
-func TestLoadPineconeRequiresKeys(t *testing.T) {
+func TestLoadRejectsDeferredVectorProviders(t *testing.T) {
 	setLocalDefaults(t)
 	t.Setenv("VECTOR_PROVIDER", "pinecone")
-	t.Setenv("PINECONE_API_KEY", "")
-	t.Setenv("PINECONE_INDEX", "idx")
 	t.Setenv("EMBEDDING_DIMENSION", "1536")
 
 	_, err := Load()
 	if err == nil {
-		t.Fatal("expected error for pinecone without API key")
+		t.Fatal("expected error for deferred pinecone provider")
 	}
 }
 
@@ -143,10 +138,9 @@ func TestRedactedOmitsSecrets(t *testing.T) {
 		Session:  Secret("session-secret"),
 		Database: Database{URL: "postgres://user:supersecret@localhost:5432/ragdesk"},
 		Provider: Provider{
-			OpenAIKey:    Secret("sk-secret"),
-			AnthropicKey: Secret("anthropic-secret"),
-			Vector:       Vector{Name: VectorPGVector, PineconeKey: Secret("pinecone-secret")},
-			OllamaURL:    "http://ollama:11434",
+			OpenAIKey: Secret("sk-secret"),
+			Vector:    Vector{Name: VectorPGVector},
+			OllamaURL: "http://ollama:11434",
 		},
 	}
 	redacted := cfg.Redacted()
@@ -155,7 +149,7 @@ func TestRedactedOmitsSecrets(t *testing.T) {
 		if !ok {
 			continue
 		}
-		if strings.Contains(s, "supersecret") || strings.Contains(s, "sk-secret") || strings.Contains(s, "session-secret") || strings.Contains(s, "pinecone-secret") {
+		if strings.Contains(s, "supersecret") || strings.Contains(s, "sk-secret") || strings.Contains(s, "session-secret") {
 			t.Fatalf("redacted field %s leaked secret material: %q", k, s)
 		}
 	}
