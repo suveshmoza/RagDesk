@@ -13,7 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/ingestion"
+	"github.com/suveshmoza/ragdesk/backend/internal/content"
 )
 
 type DocumentHandler struct {
@@ -101,7 +101,7 @@ func (h *DocumentHandler) CreateDocument(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	canonical, err := ingestion.CanonicalForHash(raw)
+	canonical, err := content.CanonicalForHash(raw)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "malformed request")
 		return
