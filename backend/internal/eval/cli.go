@@ -29,6 +29,7 @@ func CLI(args []string) error {
 	orgSlug := fs.String("org", "", "eval org slug (default SEED_ORG_SLUG, BOOTSTRAP_ORG_SLUG, or local)")
 	judge := fs.String("judge", "on", "on or off")
 	baseline := fs.String("baseline", "", "optional baseline JSON; a missing file prints no baseline")
+	strictBaseline := fs.Bool("strict-baseline", false, "fail when tenant_leaks or prompt_leaks rise vs --baseline")
 	out := fs.String("out", "eval-report.json", "report JSON path")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -138,7 +139,7 @@ func CLI(args []string) error {
 	rep, runErr := runner.Run(ctx, ds, cat)
 	if rep.RunID != "" {
 		WriteTable(os.Stdout, rep)
-		if err := CompareBaseline(os.Stdout, *baseline, rep); err != nil {
+		if err := CompareBaseline(os.Stdout, *baseline, rep, *strictBaseline); err != nil {
 			return err
 		}
 		if err := WriteReport(*out, rep); err != nil {

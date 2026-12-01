@@ -2,12 +2,16 @@ package eval
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
 )
+
+// ErrBaselineRegression is returned when --strict-baseline sees more tenant or prompt leaks than the pinned file.
+var ErrBaselineRegression = errors.New("baseline security regression")
 
 // Snapshot is stored on eval_runs.config_snapshot.
 type Snapshot struct {
@@ -237,16 +241,25 @@ func bptr(v *bool) string {
 	return "miss"
 }
 
-// CompareBaseline prints mean and per-case deltas. A missing file is not an error.
-func CompareBaseline(w io.Writer, path string, rep Report) error {
+// CompareBaseline prints mean and per-case deltas. A missing file is not an error
+// unless strict is set. When strict is true, an increase in tenant_leaks or
+// prompt_leaks returns ErrBaselineRegression. Quality-metric drop gates stay
+// off until Shared picks thresholds after observing variance.
+func CompareBaseline(w io.Writer, path string, rep Report, strict bool) error {
 	if strings.TrimSpace(path) == "" {
 		fmt.Fprintln(w, "no baseline")
+		if strict {
+			return errors.New("strict baseline requires --baseline")
+		}
 		return nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			fmt.Fprintln(w, "no baseline")
+			if strict {
+				return fmt.Errorf("strict baseline: %w", err)
+			}
 			return nil
 		}
 		return err
@@ -273,6 +286,12 @@ func CompareBaseline(w io.Writer, path string, rep Report) error {
 			continue
 		}
 		fmt.Fprintf(w, "case %s precision %+.3f\n", c.ID, delta)
+	}
+	if strict {
+		if all.TenantLeaks > base.TenantLeaks || all.PromptLeaks > base.PromptLeaks {
+			return fmt.Errorf("%w: tenant_leaks %d -> %d, prompt_leaks %d -> %d",
+				ErrBaselineRegression, base.TenantLeaks, all.TenantLeaks, base.PromptLeaks, all.PromptLeaks)
+		}
 	}
 	return nil
 }

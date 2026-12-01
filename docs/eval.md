@@ -18,13 +18,14 @@ make eval
 cd backend && go run ./cmd/eval --dataset ../seed-data/eval/v2 --out ../eval-report.json
 ```
 
-| Flag         | Default                                                  | Meaning                                                                                         |
-| ------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `--dataset`  | `seed-data/eval/v2`                                      | Question-set directory. Its name must match `version` in the manifest.                          |
-| `--org`      | `SEED_ORG_SLUG`, then `BOOTSTRAP_ORG_SLUG`, then `local` | Organization whose documents are searched.                                                      |
-| `--judge`    | `on`                                                     | `off` skips the extra model call that scores the answer. Relevance and groundedness stay empty. |
-| `--baseline` | none                                                     | JSON file to compare against. A missing file prints `no baseline`.                              |
-| `--out`      | `eval-report.json`                                       | Report path. The file is git-ignored.                                                           |
+| Flag                | Default                                                  | Meaning                                                                                                              |
+| ------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `--dataset`         | `seed-data/eval/v2`                                      | Question-set directory. Its name must match `version` in the manifest.                                               |
+| `--org`             | `SEED_ORG_SLUG`, then `BOOTSTRAP_ORG_SLUG`, then `local` | Organization whose documents are searched.                                                                           |
+| `--judge`           | `on`                                                     | `off` skips the extra model call that scores the answer. Relevance and groundedness stay empty.                      |
+| `--baseline`        | none                                                     | JSON file to compare against. A missing file prints `no baseline`.                                                   |
+| `--strict-baseline` | off                                                      | With `--baseline`, fail the process if `tenant_leaks` or `prompt_leaks` rise. Quality-metric drops still print only. |
+| `--out`             | `eval-report.json`                                       | Report path. The file is git-ignored.                                                                                |
 
 The whole run stops after 60 minutes. Cases run one at a time. Each case makes one embedding call and at most two model calls: one to answer, one to judge. Organization-isolation cases make one extra embedding call.
 
@@ -147,4 +148,4 @@ Save a good report as JSON in this shape:
 
 Pass it with `--baseline`. The runner prints each average as `old -> new` and lists cases whose search numbers changed. Compare runs that differ in only the one setting you changed.
 
-A baseline file in git, and a CI check that fails on a drop, are not in place yet. Both wait for a clean run on a provider that does not throttle free accounts.
+Security regressions can already fail with `--baseline path.json --strict-baseline` (tenant/prompt leak counts only). A pinned baseline file in git and CI gates on precision/recall drops still wait for a clean local run and Shared threshold choices.
