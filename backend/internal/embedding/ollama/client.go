@@ -6,17 +6,15 @@
 package ollama
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
+	"github.com/suveshmoza/ragdesk/backend/internal/providers/httpclient"
 	"github.com/suveshmoza/ragdesk/backend/internal/vecmath"
 )
 
@@ -27,11 +25,10 @@ const (
 
 // Client embeds text via Ollama.
 type Client struct {
-	baseURL    string
 	model      string
 	dimensions int
 	maxBatch   int
-	http       *http.Client
+	http       *httpclient.Client
 }
 
 type Options struct {
@@ -59,14 +56,18 @@ func New(opts Options) (*Client, error) {
 	}
 	hc := opts.HTTPClient
 	if hc == nil {
-		hc = &http.Client{Timeout: defaultTimeout}
+		hc = httpclient.NewHTTP(defaultTimeout)
 	}
 	return &Client{
-		baseURL:    base,
 		model:      opts.Model,
 		dimensions: opts.Dimensions,
 		maxBatch:   maxBatch,
-		http:       hc,
+		http: &httpclient.Client{
+			Base:    base,
+			HTTP:    hc,
+			Name:    "ollama",
+			MaxBody: 32 << 20,
+		},
 	}, nil
 }
 
@@ -92,40 +93,15 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 		return nil, providers.NewError(providers.KindInvalidRequest, "batch exceeds max batch size")
 	}
 
-	body, err := json.Marshal(map[string]any{
-		"model": c.model,
-		"input": texts,
-	})
-	if err != nil {
-		return nil, providers.InvalidRequest(err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/embed", bytes.NewReader(body))
-	if err != nil {
-		return nil, providers.InvalidRequest(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	res, err := c.http.Do(req)
-	if err != nil {
-		return nil, mapHTTPErr(err)
-	}
-	defer res.Body.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
-	if err != nil {
-		return nil, providers.Unavailable(err)
-	}
-
-	if err := providers.FromHTTPResponse(res); err != nil {
-		return nil, err
-	}
-
 	var parsed struct {
 		Embeddings [][]float32 `json:"embeddings"`
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, providers.Unavailable(fmt.Errorf("decode embeddings"))
+	err := c.http.PostJSON(ctx, "/api/embed", map[string]any{
+		"model": c.model,
+		"input": texts,
+	}, &parsed)
+	if err != nil {
+		return nil, err
 	}
 	if len(parsed.Embeddings) != len(texts) {
 		return nil, providers.Unavailable(fmt.Errorf("embedding count mismatch"))
@@ -139,17 +115,4 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 		out[i] = vecmath.L2Normalize(vec)
 	}
 	return out, nil
-}
-
-func mapHTTPErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	if errorsIsCanceled(err) {
-		return providers.Canceled(err)
-	}
-	if errorsIsTimeout(err) {
-		return providers.Timeout(err)
-	}
-	return providers.Unavailable(err)
 }

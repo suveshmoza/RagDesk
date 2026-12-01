@@ -2,8 +2,10 @@ package wiring
 
 import (
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/suveshmoza/ragdesk/backend/internal/compat"
@@ -15,6 +17,7 @@ import (
 	llmopenai "github.com/suveshmoza/ragdesk/backend/internal/llm/openai"
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
+	"github.com/suveshmoza/ragdesk/backend/internal/providers/httpclient"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
 	vecpg "github.com/suveshmoza/ragdesk/backend/internal/store/vector/pgvector"
 )
@@ -57,13 +60,24 @@ func (r *Registry) RegisterVector(name string, f VectorFactory) {
 }
 
 // DefaultRegistry registers the built-in Ollama/OpenAI/pgvector factories.
+// All HTTP provider adapters share one *http.Client (connection pool + timeouts).
 func DefaultRegistry() *Registry {
+	sharedHTTP := httpclient.NewHTTP(120 * time.Second)
+	return DefaultRegistryWithHTTP(sharedHTTP)
+}
+
+// DefaultRegistryWithHTTP is like DefaultRegistry but injects hc into every adapter.
+func DefaultRegistryWithHTTP(hc *http.Client) *Registry {
+	if hc == nil {
+		hc = httpclient.NewHTTP(120 * time.Second)
+	}
 	r := NewRegistry()
 	r.RegisterEmbedding(config.EmbedOllama, func(cfg config.Config, dim int) (embedding.Client, error) {
 		return embedollama.New(embedollama.Options{
 			BaseURL:    cfg.Provider.OllamaURL,
 			Model:      cfg.Provider.Embedding.Model,
 			Dimensions: dim,
+			HTTPClient: hc,
 		})
 	})
 	r.RegisterEmbedding(config.EmbedOpenAI, func(cfg config.Config, dim int) (embedding.Client, error) {
@@ -72,19 +86,22 @@ func DefaultRegistry() *Registry {
 			APIKey:     cfg.Provider.OpenAIKey.Value(),
 			Model:      cfg.Provider.Embedding.Model,
 			Dimensions: dim,
+			HTTPClient: hc,
 		})
 	})
 	r.RegisterLLM(config.LLMOllama, func(cfg config.Config) (llm.Client, error) {
 		return llmollama.New(llmollama.Options{
-			BaseURL: cfg.Provider.OllamaURL,
-			Model:   cfg.Provider.LLM.Model,
+			BaseURL:    cfg.Provider.OllamaURL,
+			Model:      cfg.Provider.LLM.Model,
+			HTTPClient: hc,
 		})
 	})
 	r.RegisterLLM(config.LLMOpenAI, func(cfg config.Config) (llm.Client, error) {
 		return llmopenai.New(llmopenai.Options{
-			BaseURL: cfg.Provider.OpenAIURL,
-			APIKey:  cfg.Provider.OpenAIKey.Value(),
-			Model:   cfg.Provider.LLM.Model,
+			BaseURL:    cfg.Provider.OpenAIURL,
+			APIKey:     cfg.Provider.OpenAIKey.Value(),
+			Model:      cfg.Provider.LLM.Model,
+			HTTPClient: hc,
 		})
 	})
 	r.RegisterVector(config.VectorPGVector, func(cfg config.Config, pool *pgxpool.Pool, dim int) (vector.Store, error) {

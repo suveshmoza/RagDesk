@@ -7,17 +7,15 @@
 package openai
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
+	"github.com/suveshmoza/ragdesk/backend/internal/providers/httpclient"
 	"github.com/suveshmoza/ragdesk/backend/internal/vecmath"
 )
 
@@ -28,12 +26,10 @@ const (
 
 // Client embeds text via an OpenAI-compatible HTTP API.
 type Client struct {
-	baseURL    string
-	apiKey     string
 	model      string
 	dimensions int
 	maxBatch   int
-	http       *http.Client
+	http       *httpclient.Client
 }
 
 // Options configures an OpenAI-compatible embedding client.
@@ -67,15 +63,21 @@ func New(opts Options) (*Client, error) {
 	}
 	hc := opts.HTTPClient
 	if hc == nil {
-		hc = &http.Client{Timeout: defaultTimeout}
+		hc = httpclient.NewHTTP(defaultTimeout)
 	}
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer "+strings.TrimSpace(opts.APIKey))
 	return &Client{
-		baseURL:    base,
-		apiKey:     strings.TrimSpace(opts.APIKey),
 		model:      opts.Model,
 		dimensions: opts.Dimensions,
 		maxBatch:   maxBatch,
-		http:       hc,
+		http: &httpclient.Client{
+			Base:    base,
+			Headers: headers,
+			HTTP:    hc,
+			Name:    "openai",
+			MaxBody: 32 << 20,
+		},
 	}, nil
 }
 
@@ -101,41 +103,16 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 		return nil, providers.NewError(providers.KindInvalidRequest, "batch exceeds max batch size")
 	}
 
-	body, err := json.Marshal(map[string]any{
-		"model":      c.model,
-		"input":      texts,
-		"dimensions": c.dimensions,
-	})
-	if err != nil {
-		return nil, providers.InvalidRequest(err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/embeddings", bytes.NewReader(body))
-	if err != nil {
-		return nil, providers.InvalidRequest(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
-
-	res, err := c.http.Do(req)
-	if err != nil {
-		return nil, mapHTTPErr(err)
-	}
-	defer res.Body.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
-	if err != nil {
-		return nil, providers.Unavailable(err)
-	}
-	if err := providers.FromHTTPResponse(res); err != nil {
-		return nil, err
-	}
-
 	var parsed struct {
 		Data []embedItem `json:"data"`
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, providers.Unavailable(fmt.Errorf("decode embeddings"))
+	err := c.http.PostJSON(ctx, "/embeddings", map[string]any{
+		"model":      c.model,
+		"input":      texts,
+		"dimensions": c.dimensions,
+	}, &parsed)
+	if err != nil {
+		return nil, err
 	}
 	ordered, err := orderEmbeddings(len(texts), parsed.Data)
 	if err != nil {
