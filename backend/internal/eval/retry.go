@@ -2,6 +2,7 @@ package eval
 
 import (
 	"context"
+	"iter"
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/llm"
@@ -41,6 +42,7 @@ func (c retryLLM) Generate(ctx context.Context, req llm.GenerateRequest) (llm.Ge
 	return retryProvider(ctx, func() (llm.GenerateResult, error) { return c.Client.Generate(ctx, req) })
 }
 
-func (c retryLLM) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan llm.StreamEvent, error) {
-	return retryProvider(ctx, func() (<-chan llm.StreamEvent, error) { return c.Client.Stream(ctx, req) })
+func (c retryLLM) Stream(ctx context.Context, req llm.GenerateRequest) iter.Seq2[llm.StreamEvent, error] {
+	// Do not retry after the stream has started; tokens may already be visible.
+	return c.Client.Stream(ctx, req)
 }

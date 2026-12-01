@@ -3,6 +3,7 @@ package eval_test
 import (
 	"context"
 	"errors"
+	"iter"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -127,6 +128,8 @@ func (s *scriptLLM) Generate(_ context.Context, req llm.GenerateRequest) (llm.Ge
 	return llm.GenerateResult{Text: text}, nil
 }
 
-func (s *scriptLLM) Stream(context.Context, llm.GenerateRequest) (<-chan llm.StreamEvent, error) {
-	return nil, errors.New("unused")
+func (s *scriptLLM) Stream(context.Context, llm.GenerateRequest) iter.Seq2[llm.StreamEvent, error] {
+	return func(yield func(llm.StreamEvent, error) bool) {
+		yield(llm.StreamEvent{}, errors.New("unused"))
+	}
 }

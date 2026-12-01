@@ -76,15 +76,11 @@ func TestStreamTokensThenDone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch, err := c.Stream(context.Background(), llm.GenerateRequest{Prompt: "hi"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	var tokens []string
 	var done bool
-	for ev := range ch {
-		if ev.Err != nil {
-			t.Fatalf("event err: %v", ev.Err)
+	for ev, err := range c.Stream(context.Background(), llm.GenerateRequest{Prompt: "hi"}) {
+		if err != nil {
+			t.Fatalf("event err: %v", err)
 		}
 		if ev.Token != nil {
 			tokens = append(tokens, *ev.Token)
@@ -118,23 +114,20 @@ func TestStreamHonorsCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	ch, err := c.Stream(ctx, llm.GenerateRequest{Prompt: "hi"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	seq := c.Stream(ctx, llm.GenerateRequest{Prompt: "hi"})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range seq {
+		}
+	}()
 	<-started
 	cancel()
 
-	deadline := time.After(2 * time.Second)
-	for {
-		select {
-		case _, ok := <-ch:
-			if !ok {
-				return
-			}
-		case <-deadline:
-			t.Fatal("stream did not close after cancel")
-		}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream did not close after cancel")
 	}
 }
 

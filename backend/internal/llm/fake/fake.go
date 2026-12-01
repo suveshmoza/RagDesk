@@ -2,6 +2,7 @@ package fake
 
 import (
 	"context"
+	"iter"
 	"strings"
 	"time"
 
@@ -63,51 +64,57 @@ func (c *Client) Generate(ctx context.Context, req llm.GenerateRequest) (llm.Gen
 	return llm.GenerateResult{Text: text, Usage: usage}, nil
 }
 
-func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan llm.StreamEvent, error) {
-	if strings.TrimSpace(req.Prompt) == "" {
-		return nil, providers.NewError(providers.KindInvalidRequest, "prompt is required")
-	}
-	ch := make(chan llm.StreamEvent, 8)
-	go func() {
-		defer close(ch)
+func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) iter.Seq2[llm.StreamEvent, error] {
+	return func(yield func(llm.StreamEvent, error) bool) {
+		if strings.TrimSpace(req.Prompt) == "" {
+			yield(llm.StreamEvent{}, providers.NewError(providers.KindInvalidRequest, "prompt is required"))
+			return
+		}
 		prompt := req.Prompt
 		switch scriptMarker(prompt) {
 		case scriptTimeout:
 			<-ctx.Done()
-			ch <- llm.StreamEvent{Err: providers.Canceled(ctx.Err())}
+			yield(llm.StreamEvent{}, providers.Canceled(ctx.Err()))
 			return
 		case scriptStreamFail:
 			tok1, tok2 := "one", "two"
-			ch <- llm.StreamEvent{Token: &tok1}
-			ch <- llm.StreamEvent{Token: &tok2}
-			ch <- llm.StreamEvent{Err: providers.NewError(providers.KindUnavailable, "scripted stream failure")}
+			if !yield(llm.StreamEvent{Token: &tok1}, nil) {
+				return
+			}
+			if !yield(llm.StreamEvent{Token: &tok2}, nil) {
+				return
+			}
+			yield(llm.StreamEvent{}, providers.NewError(providers.KindUnavailable, "scripted stream failure"))
 			return
 		case scriptStreamOK:
 			for _, tok := range []string{"hello", " ", "world"} {
 				if err := ctx.Err(); err != nil {
-					ch <- llm.StreamEvent{Err: providers.Canceled(err)}
+					yield(llm.StreamEvent{}, providers.Canceled(err))
 					return
 				}
 				t := tok
-				ch <- llm.StreamEvent{Token: &t}
+				if !yield(llm.StreamEvent{Token: &t}, nil) {
+					return
+				}
 			}
 			usage := c.defaultUsage
-			ch <- llm.StreamEvent{Done: &usage}
+			yield(llm.StreamEvent{Done: &usage}, nil)
 			return
 		default:
 			text, usage, err := c.resolve(ctx, prompt)
 			if err != nil {
-				ch <- llm.StreamEvent{Err: err}
+				yield(llm.StreamEvent{}, err)
 				return
 			}
 			for _, r := range []rune(text) {
 				tok := string(r)
-				ch <- llm.StreamEvent{Token: &tok}
+				if !yield(llm.StreamEvent{Token: &tok}, nil) {
+					return
+				}
 			}
-			ch <- llm.StreamEvent{Done: &usage}
+			yield(llm.StreamEvent{Done: &usage}, nil)
 		}
-	}()
-	return ch, nil
+	}
 }
 
 func (c *Client) resolve(ctx context.Context, prompt string) (string, llm.Usage, error) {

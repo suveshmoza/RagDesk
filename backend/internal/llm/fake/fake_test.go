@@ -49,15 +49,11 @@ func TestFakeLLMScripts(t *testing.T) {
 	})
 
 	t.Run("stream_ok", func(t *testing.T) {
-		ch, err := c.Stream(context.Background(), llm.GenerateRequest{Prompt: "SCRIPT:stream_ok"})
-		if err != nil {
-			t.Fatal(err)
-		}
 		var b strings.Builder
 		var done bool
-		for ev := range ch {
-			if ev.Err != nil {
-				t.Fatal(ev.Err)
+		for ev, err := range c.Stream(context.Background(), llm.GenerateRequest{Prompt: "SCRIPT:stream_ok"}) {
+			if err != nil {
+				t.Fatal(err)
 			}
 			if ev.Token != nil {
 				b.WriteString(*ev.Token)
@@ -72,20 +68,16 @@ func TestFakeLLMScripts(t *testing.T) {
 	})
 
 	t.Run("stream_fail", func(t *testing.T) {
-		ch, err := c.Stream(context.Background(), llm.GenerateRequest{Prompt: "SCRIPT:stream_fail"})
-		if err != nil {
-			t.Fatal(err)
-		}
 		var sawErr bool
 		var tokens int
-		for ev := range ch {
+		for ev, err := range c.Stream(context.Background(), llm.GenerateRequest{Prompt: "SCRIPT:stream_fail"}) {
 			if ev.Token != nil {
 				tokens++
 			}
-			if ev.Err != nil {
+			if err != nil {
 				sawErr = true
-				if providers.KindOf(ev.Err) != providers.KindUnavailable {
-					t.Fatalf("kind = %v", providers.KindOf(ev.Err))
+				if providers.KindOf(err) != providers.KindUnavailable {
+					t.Fatalf("kind = %v", providers.KindOf(err))
 				}
 			}
 		}

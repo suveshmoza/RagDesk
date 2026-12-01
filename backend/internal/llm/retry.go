@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"iter"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 )
@@ -32,6 +33,6 @@ func (c retryClient) Generate(ctx context.Context, req GenerateRequest) (Generat
 	return out, err
 }
 
-func (c retryClient) Stream(ctx context.Context, req GenerateRequest) (<-chan StreamEvent, error) {
+func (c retryClient) Stream(ctx context.Context, req GenerateRequest) iter.Seq2[StreamEvent, error] {
 	return c.inner.Stream(ctx, req)
 }

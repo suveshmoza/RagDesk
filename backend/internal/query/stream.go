@@ -84,21 +84,16 @@ func (x *session) run(ctx context.Context, sink Sink) error {
 	if !ok {
 		return x.fail(sink, CodeInternal, "unexpected abstain after decide", StatusFailed, nil)
 	}
-	events, err := x.s.llm.Stream(ctx, genReq)
-	if err != nil {
-		return x.failProvider(sink, err)
-	}
-
 	x.cites = newCitationTracker(decision.CitationIDs, retr.Selected)
-	for ev := range events {
+	for ev, err := range x.s.llm.Stream(ctx, genReq) {
 		if ctx.Err() != nil {
 			return errClientGone
 		}
-		if ev.Err != nil {
-			if ctx.Err() != nil || isCancel(ev.Err) {
+		if err != nil {
+			if ctx.Err() != nil || isCancel(err) {
 				return errClientGone
 			}
-			return x.failProvider(sink, ev.Err)
+			return x.failProvider(sink, err)
 		}
 		if ev.Token != nil {
 			if err := x.token(sink, *ev.Token); err != nil {

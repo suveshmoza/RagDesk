@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"strings"
 	"time"
@@ -114,42 +115,43 @@ func (c *Client) Generate(ctx context.Context, req llm.GenerateRequest) (llm.Gen
 	}, nil
 }
 
-func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan llm.StreamEvent, error) {
-	if strings.TrimSpace(req.Prompt) == "" {
-		return nil, providers.NewError(providers.KindInvalidRequest, "prompt is required")
-	}
+func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) iter.Seq2[llm.StreamEvent, error] {
+	return func(yield func(llm.StreamEvent, error) bool) {
+		if strings.TrimSpace(req.Prompt) == "" {
+			yield(llm.StreamEvent{}, providers.NewError(providers.KindInvalidRequest, "prompt is required"))
+			return
+		}
 
-	body, err := json.Marshal(chatBody(c.model, req, true))
-	if err != nil {
-		return nil, providers.InvalidRequest(err)
-	}
+		body, err := json.Marshal(chatBody(c.model, req, true))
+		if err != nil {
+			yield(llm.StreamEvent{}, providers.InvalidRequest(err))
+			return
+		}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return nil, providers.InvalidRequest(err)
-	}
-	c.setHeaders(httpReq)
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(body))
+		if err != nil {
+			yield(llm.StreamEvent{}, providers.InvalidRequest(err))
+			return
+		}
+		c.setHeaders(httpReq)
 
-	res, err := c.http.Do(httpReq)
-	if err != nil {
-		return nil, mapTransportErr(err)
-	}
-	if err := providers.FromHTTPResponse(res); err != nil {
-		res.Body.Close()
-		return nil, err
-	}
-
-	ch := make(chan llm.StreamEvent, 16)
-	go func() {
-		defer close(ch)
+		res, err := c.http.Do(httpReq)
+		if err != nil {
+			yield(llm.StreamEvent{}, mapTransportErr(err))
+			return
+		}
 		defer res.Body.Close()
+		if err := providers.FromHTTPResponse(res); err != nil {
+			yield(llm.StreamEvent{}, err)
+			return
+		}
 
 		scanner := bufio.NewScanner(res.Body)
 		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 		var usage llm.Usage
 		for scanner.Scan() {
 			if err := ctx.Err(); err != nil {
-				ch <- llm.StreamEvent{Err: mapTransportErr(err)}
+				yield(llm.StreamEvent{}, mapTransportErr(err))
 				return
 			}
 			payload, ok := sseData(scanner.Bytes())
@@ -157,12 +159,12 @@ func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan ll
 				continue
 			}
 			if payload == "[DONE]" {
-				ch <- llm.StreamEvent{Done: &usage}
+				yield(llm.StreamEvent{Done: &usage}, nil)
 				return
 			}
 			var chunk chatChunk
 			if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-				ch <- llm.StreamEvent{Err: providers.Unavailable(fmt.Errorf("decode stream"))}
+				yield(llm.StreamEvent{}, providers.Unavailable(fmt.Errorf("decode stream")))
 				return
 			}
 			if chunk.Usage != nil {
@@ -178,15 +180,16 @@ func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan ll
 			if tok == "" {
 				continue
 			}
-			ch <- llm.StreamEvent{Token: &tok}
+			if !yield(llm.StreamEvent{Token: &tok}, nil) {
+				return
+			}
 		}
 		if err := scanner.Err(); err != nil {
-			ch <- llm.StreamEvent{Err: mapTransportErr(err)}
+			yield(llm.StreamEvent{}, mapTransportErr(err))
 			return
 		}
-		ch <- llm.StreamEvent{Done: &usage}
-	}()
-	return ch, nil
+		yield(llm.StreamEvent{Done: &usage}, nil)
+	}
 }
 
 func (c *Client) setHeaders(req *http.Request) {

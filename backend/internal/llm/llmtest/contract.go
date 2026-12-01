@@ -25,9 +25,13 @@ func Contract(t *testing.T, c llm.Client) {
 	})
 
 	t.Run("empty_prompt_stream", func(t *testing.T) {
-		_, err := c.Stream(context.Background(), llm.GenerateRequest{Prompt: ""})
-		if providers.KindOf(err) != providers.KindInvalidRequest {
-			t.Fatalf("kind = %v err=%v", providers.KindOf(err), err)
+		var got error
+		for _, err := range c.Stream(context.Background(), llm.GenerateRequest{Prompt: ""}) {
+			got = err
+			break
+		}
+		if providers.KindOf(got) != providers.KindInvalidRequest {
+			t.Fatalf("kind = %v err=%v", providers.KindOf(got), got)
 		}
 	})
 
@@ -44,14 +48,10 @@ func Contract(t *testing.T, c llm.Client) {
 	t.Run("stream_completes", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		ch, err := c.Stream(ctx, llm.GenerateRequest{Prompt: "hello"})
-		if err != nil {
-			t.Fatal(err)
-		}
 		var sawDone bool
-		for ev := range ch {
-			if ev.Err != nil {
-				t.Fatalf("stream err: %v", ev.Err)
+		for ev, err := range c.Stream(ctx, llm.GenerateRequest{Prompt: "hello"}) {
+			if err != nil {
+				t.Fatalf("stream err: %v", err)
 			}
 			if ev.Done != nil {
 				sawDone = true

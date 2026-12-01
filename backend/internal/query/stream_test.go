@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"errors"
+	"iter"
 	"sync"
 	"testing"
 
@@ -61,6 +62,7 @@ func (f *fakeAssembler) ToGenerateRequest(generation.Decision, int) (llm.Generat
 type fakeLLM struct {
 	events   []llm.StreamEvent
 	startErr error
+	afterErr error // yielded after events (mid-stream failure)
 }
 
 func (f fakeLLM) ModelInfo() llm.ModelInfo { return llm.ModelInfo{Provider: "fake", Model: "m"} }
@@ -69,16 +71,21 @@ func (f fakeLLM) Generate(context.Context, llm.GenerateRequest) (llm.GenerateRes
 	return llm.GenerateResult{}, errors.New("unused")
 }
 
-func (f fakeLLM) Stream(context.Context, llm.GenerateRequest) (<-chan llm.StreamEvent, error) {
-	if f.startErr != nil {
-		return nil, f.startErr
+func (f fakeLLM) Stream(context.Context, llm.GenerateRequest) iter.Seq2[llm.StreamEvent, error] {
+	return func(yield func(llm.StreamEvent, error) bool) {
+		if f.startErr != nil {
+			yield(llm.StreamEvent{}, f.startErr)
+			return
+		}
+		for _, ev := range f.events {
+			if !yield(ev, nil) {
+				return
+			}
+		}
+		if f.afterErr != nil {
+			yield(llm.StreamEvent{}, f.afterErr)
+		}
 	}
-	ch := make(chan llm.StreamEvent, len(f.events))
-	for _, ev := range f.events {
-		ch <- ev
-	}
-	close(ch)
-	return ch, nil
 }
 
 type recordSink struct {
@@ -246,11 +253,13 @@ func TestAskProviderStartFailure(t *testing.T) {
 }
 
 func TestAskMidStreamFailureKeepsPartialAnswer(t *testing.T) {
-	h := newHarness(fakeLLM{events: []llm.StreamEvent{
-		tok("partial"),
-		{Done: &llm.Usage{PromptTokens: 3, CompletionTokens: 1}},
-		{Err: providers.NewError(providers.KindUnavailable, "gone")},
-	}})
+	h := newHarness(fakeLLM{
+		events: []llm.StreamEvent{
+			tok("partial"),
+			{Done: &llm.Usage{PromptTokens: 3, CompletionTokens: 1}},
+		},
+		afterErr: providers.NewError(providers.KindUnavailable, "gone"),
+	})
 
 	if _, err := h.svc.Ask(context.Background(), h.in(), DiscardSink{}); err == nil {
 		t.Fatal("expected error")

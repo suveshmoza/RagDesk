@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"iter"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -40,39 +41,28 @@ func (t tracedClient) Generate(ctx context.Context, req GenerateRequest) (Genera
 	return res, err
 }
 
-func (t tracedClient) Stream(ctx context.Context, req GenerateRequest) (<-chan StreamEvent, error) {
+func (t tracedClient) Stream(ctx context.Context, req GenerateRequest) iter.Seq2[StreamEvent, error] {
 	info := t.inner.ModelInfo()
-	ctx, span := observability.Start(ctx, "llm.stream", llmAttrs(info)...)
-	start := time.Now()
-	ch, err := t.inner.Stream(ctx, req)
-	if err != nil {
-		observability.DefaultMetrics.ObserveProvider("llm", info.Provider, "stream", time.Since(start), err)
-		observability.End(span, err)
-		return nil, err
-	}
-	out := make(chan StreamEvent)
-	go func() {
-		defer close(out)
+	return func(yield func(StreamEvent, error) bool) {
+		ctx, span := observability.Start(ctx, "llm.stream", llmAttrs(info)...)
+		start := time.Now()
 		var streamErr error
 		var usage Usage
-		forwarding := true
-		for ev := range ch {
-			if ev.Err != nil && streamErr == nil {
-				streamErr = ev.Err
+		for ev, err := range t.inner.Stream(ctx, req) {
+			if err != nil && streamErr == nil {
+				streamErr = err
 			}
 			if ev.Done != nil {
 				usage = *ev.Done
 			}
-			if !forwarding {
-				continue
-			}
-			select {
-			case <-ctx.Done():
-				forwarding = false
+			if !yield(ev, err) {
 				if streamErr == nil {
-					streamErr = ctx.Err()
+					streamErr = context.Canceled
 				}
-			case out <- ev:
+				break
+			}
+			if err != nil {
+				break
 			}
 		}
 		observability.DefaultMetrics.ObserveProvider("llm", info.Provider, "stream", time.Since(start), streamErr)
@@ -80,8 +70,7 @@ func (t tracedClient) Stream(ctx context.Context, req GenerateRequest) (<-chan S
 		observability.DefaultMetrics.ObserveTokens(info.Provider, info.Model, "completion", usage.CompletionTokens)
 		span.SetAttributes(usageAttrs(usage)...)
 		observability.End(span, streamErr)
-	}()
-	return out, nil
+	}
 }
 
 func llmAttrs(info ModelInfo) []attribute.KeyValue {

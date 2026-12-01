@@ -1,6 +1,9 @@
 package llm
 
-import "context"
+import (
+	"context"
+	"iter"
+)
 
 type ModelInfo struct {
 	Provider string
@@ -23,14 +26,14 @@ type GenerateResult struct {
 	Usage Usage
 }
 
+// StreamEvent is one pull from Stream. Errors are carried by iter.Seq2, not this value.
 type StreamEvent struct {
 	Token *string
 	Done  *Usage
-	Err   error
 }
 
 type Client interface {
 	ModelInfo() ModelInfo
 	Generate(ctx context.Context, req GenerateRequest) (GenerateResult, error)
-	Stream(ctx context.Context, req GenerateRequest) (<-chan StreamEvent, error)
+	Stream(ctx context.Context, req GenerateRequest) iter.Seq2[StreamEvent, error]
 }
