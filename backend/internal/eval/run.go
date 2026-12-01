@@ -36,7 +36,7 @@ type Asker interface {
 // Query owns the ask flow and every query-row write. Retrieval is used only for the
 // cross-org tenant-isolation probe. LLM is used only by the judge.
 type Runner struct {
-	DB             *postgres.Store
+	DB             Store
 	Retrieval      Retriever
 	Query          Asker
 	LLM            llm.Client
@@ -361,7 +361,7 @@ func int32ptr(v int32) *int32 { return &v }
 func float64ptr(v float64) *float64 { return &v }
 
 // LoadCatalog indexes the org's chunks by seed filename and heading path.
-func LoadCatalog(ctx context.Context, db *postgres.Store, orgID uuid.UUID) (Catalog, error) {
+func LoadCatalog(ctx context.Context, db CatalogStore, orgID uuid.UUID) (Catalog, error) {
 	docs, err := db.ListDocumentsByOrg(ctx, orgID)
 	if err != nil {
 		return Catalog{}, err
