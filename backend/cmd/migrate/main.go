@@ -4,12 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/suveshmoza/ragdesk/backend/internal/migrate"
 )
 
 func main() {
@@ -20,86 +17,42 @@ func main() {
 }
 
 func run(args []string) error {
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		return fmt.Errorf("DATABASE_URL is required")
-	}
-
-	dir := os.Getenv("MIGRATIONS_DIR")
-	if dir == "" {
-		dir = defaultMigrationsDir()
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return fmt.Errorf("migrations dir: %w", err)
-	}
-	st, err := os.Stat(abs)
-	if err != nil || !st.IsDir() {
-		return fmt.Errorf("migrations dir not found: %s", abs)
-	}
-
 	cmd := "up"
 	if len(args) > 0 {
 		cmd = args[0]
 	}
-
 	if cmd != "up" && cmd != "down" {
 		return fmt.Errorf("usage: migrate [up|down]")
 	}
 
-	m, err := migrate.New("file://"+filepath.ToSlash(abs), migrateDatabaseURL(dbURL))
-	if err != nil {
-		return fmt.Errorf("initialize migrate: %w", err)
-	}
-	defer m.Close()
-
+	dbURL := os.Getenv("DATABASE_URL")
+	var (
+		result migrate.Result
+		err    error
+	)
 	switch cmd {
 	case "up":
-		err = m.Up()
+		result, err = migrate.Up(dbURL)
 	case "down":
-		err = m.Steps(-1)
+		result, err = migrate.Down(dbURL)
 	}
-	noChange := errors.Is(err, migrate.ErrNoChange)
-	if err != nil && !noChange {
+	if err != nil {
 		return fmt.Errorf("migrate %s: %w", cmd, err)
 	}
 
-	version, dirty, verr := m.Version()
-	if verr != nil && !errors.Is(verr, migrate.ErrNilVersion) {
-		return fmt.Errorf("migrate version: %w", verr)
-	}
-
 	switch {
-	case errors.Is(verr, migrate.ErrNilVersion):
+	case result.NilVersion:
 		fmt.Println("migrate: no version applied")
-	case dirty:
-		fmt.Printf("migrate: version %d (dirty)\n", version)
-	case noChange && cmd == "up":
-		fmt.Printf("migrate: already at version %d\n", version)
+	case result.Dirty:
+		fmt.Printf("migrate: version %d (dirty)\n", result.Version)
+	case result.NoChange && cmd == "up":
+		fmt.Printf("migrate: already at version %d\n", result.Version)
 	case cmd == "down":
-		fmt.Printf("migrate: reverted to version %d\n", version)
+		fmt.Printf("migrate: reverted to version %d\n", result.Version)
 	default:
-		fmt.Printf("migrate: applied, now at version %d\n", version)
+		fmt.Printf("migrate: applied, now at version %d\n", result.Version)
 	}
 	return nil
-}
-
-func defaultMigrationsDir() string {
-	if _, err := os.Stat("backend/migrations"); err == nil {
-		return "backend/migrations"
-	}
-	return "migrations"
-}
-
-func migrateDatabaseURL(raw string) string {
-	switch {
-	case strings.HasPrefix(raw, "postgres://"):
-		return "pgx5://" + strings.TrimPrefix(raw, "postgres://")
-	case strings.HasPrefix(raw, "postgresql://"):
-		return "pgx5://" + strings.TrimPrefix(raw, "postgresql://")
-	default:
-		return raw
-	}
 }
 
 func redact(err error, secret string) error {

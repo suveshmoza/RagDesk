@@ -54,6 +54,7 @@ models/
 docker-compose.override.yml
 
 # Generated binaries
-ragdesk
+/ragdesk
 ragdesk-api
 ragdesk-worker
+!backend/cmd/ragdesk/
