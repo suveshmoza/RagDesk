@@ -308,7 +308,7 @@ func (p *Pipeline) stageChunks(ctx context.Context, doc Document, specs []ChunkS
 	rows := make([]NewChunk, len(specs))
 	for i, spec := range specs {
 		rows[i] = NewChunk{
-			ID:                uuid.New(),
+			ID: DeterministicChunkID(doc.OrgID, doc.ID, p.chunkCfg.Version, spec.ContentHash, spec.Index),
 			OrgID:             doc.OrgID,
 			DocumentID:        doc.ID,
 			VectorID:          VectorID(doc.OrgID, doc.ID, doc.Version, spec.Index),
