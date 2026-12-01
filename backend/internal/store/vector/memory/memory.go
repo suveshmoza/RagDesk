@@ -32,6 +32,8 @@ func New(dimensions int) (*Store, error) {
 
 func (s *Store) Provider() string { return "memory" }
 
+func (s *Store) Dimensions() int { return s.dim }
+
 func (s *Store) Upsert(ctx context.Context, records []vector.Record) error {
 	if err := ctx.Err(); err != nil {
 		return mapCtx(err)

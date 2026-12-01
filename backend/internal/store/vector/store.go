@@ -36,6 +36,7 @@ type QueryHit struct {
 
 type Store interface {
 	Provider() string // "memory" | "pgvector" | ...
+	Dimensions() int
 	Upsert(ctx context.Context, records []Record) error
 	Query(ctx context.Context, req QueryRequest) ([]QueryHit, error)
 	Delete(ctx context.Context, orgID uuid.UUID, vectorIDs []uuid.UUID) error

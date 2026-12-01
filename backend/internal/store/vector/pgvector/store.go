@@ -44,6 +44,8 @@ func New(pool *pgxpool.Pool, opts Options) (*Store, error) {
 
 func (s *Store) Provider() string { return providerName }
 
+func (s *Store) Dimensions() int { return s.dim }
+
 func (s *Store) Upsert(ctx context.Context, records []vector.Record) error {
 	if len(records) == 0 {
 		return nil

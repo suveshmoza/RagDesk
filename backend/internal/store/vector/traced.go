@@ -22,6 +22,8 @@ type tracedStore struct {
 
 func (t tracedStore) Provider() string { return t.inner.Provider() }
 
+func (t tracedStore) Dimensions() int { return t.inner.Dimensions() }
+
 func (t tracedStore) Health(ctx context.Context) error { return t.inner.Health(ctx) }
 
 func (t tracedStore) Upsert(ctx context.Context, records []Record) error {
