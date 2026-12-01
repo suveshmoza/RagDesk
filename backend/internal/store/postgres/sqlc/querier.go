@@ -11,6 +11,7 @@ import (
 )
 
 type Querier interface {
+	AcquireAdvisoryXactLock(ctx context.Context, key int64) error
 	ClaimIngestionJob(ctx context.Context, arg ClaimIngestionJobParams) (IngestionJob, error)
 	CompleteIngestionJob(ctx context.Context, arg CompleteIngestionJobParams) (int64, error)
 	CountActiveIngestionJobs(ctx context.Context, arg CountActiveIngestionJobsParams) (int64, error)
@@ -70,6 +71,8 @@ type Querier interface {
 	MarkChunksIndexedByDocument(ctx context.Context, arg MarkChunksIndexedByDocumentParams) (int64, error)
 	OldestQueuedJobAgeSeconds(ctx context.Context) (float64, error)
 	RecoverStaleIngestionJobs(ctx context.Context) (int64, error)
+	// Undo a claim without burning an attempt (shutdown or lost lease).
+	ReleaseIngestionJob(ctx context.Context, arg ReleaseIngestionJobParams) (int64, error)
 	RenewLease(ctx context.Context, arg RenewLeaseParams) (int64, error)
 	SetEvalCaseChunkIDs(ctx context.Context, arg SetEvalCaseChunkIDsParams) error
 	UpdateDocumentStatus(ctx context.Context, arg UpdateDocumentStatusParams) (int64, error)

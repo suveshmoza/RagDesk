@@ -2,7 +2,6 @@ package bootstrap
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 
@@ -16,7 +15,6 @@ const adminRole = "admin"
 
 var (
 	ErrAlreadyBootstrapped = errors.New("bootstrap already completed")
-	ErrInvalidToken        = errors.New("invalid bootstrap token")
 )
 
 // Result is returned after a successful bootstrap run.
@@ -27,20 +25,11 @@ type Result struct {
 }
 
 // Run creates the first organization and admin user when none exist.
+// BOOTSTRAP_TOKEN is required by config as an operator acknowledgement; anyone
+// with DATABASE_URL can already mutate the database, so it is not a secret gate.
 func Run(ctx context.Context, s *postgres.Store, cfg config.Bootstrap) (Result, error) {
 	if err := cfg.Validate(); err != nil {
 		return Result{}, err
-	}
-	if err := compareToken(cfg.Token.Value(), cfg.Token.Value()); err != nil {
-		return Result{}, err
-	}
-
-	n, err := s.CountUsersByRole(ctx, adminRole)
-	if err != nil {
-		return Result{}, err
-	}
-	if n > 0 {
-		return Result{}, ErrAlreadyBootstrapped
 	}
 
 	hash, err := auth.HashPassword(cfg.AdminPassword.Value())
@@ -50,6 +39,17 @@ func Run(ctx context.Context, s *postgres.Store, cfg config.Bootstrap) (Result, 
 
 	var result Result
 	err = s.InTx(ctx, func(tx *postgres.Store) error {
+		// Serialize concurrent bootstraps; unique org slug is a second guard.
+		if err := tx.AcquireBootstrapLock(ctx); err != nil {
+			return err
+		}
+		n, err := tx.CountUsersByRole(ctx, adminRole)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrAlreadyBootstrapped
+		}
 		org, err := tx.CreateOrganization(ctx, cfg.OrgSlug, cfg.OrgName)
 		if err != nil {
 			return err
@@ -69,14 +69,4 @@ func Run(ctx context.Context, s *postgres.Store, cfg config.Bootstrap) (Result, 
 		return Result{}, err
 	}
 	return result, nil
-}
-
-func compareToken(provided, expected string) error {
-	if len(provided) != len(expected) {
-		return ErrInvalidToken
-	}
-	if subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1 {
-		return nil
-	}
-	return ErrInvalidToken
 }

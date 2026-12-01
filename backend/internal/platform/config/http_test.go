@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func validHTTP() HTTP {
 	return HTTP{
@@ -68,6 +71,7 @@ func TestLoadHTTP_Defaults(t *testing.T) {
 	t.Setenv("HTTP_ADDR", "")
 	t.Setenv("MAX_UPLOAD_BYTES", "")
 
+	t.Setenv("TRUSTED_PROXIES", "")
 	got := loadHTTP()
 
 	want := HTTP{
@@ -75,7 +79,7 @@ func TestLoadHTTP_Defaults(t *testing.T) {
 		MaxUploadBytes: 2 * 1024 * 1024,
 	}
 
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("loadHTTP() = %+v, want %+v", got, want)
 	}
 }
@@ -83,15 +87,17 @@ func TestLoadHTTP_Defaults(t *testing.T) {
 func TestLoadHTTP_FromEnvironment(t *testing.T) {
 	t.Setenv("HTTP_ADDR", ":9090")
 	t.Setenv("MAX_UPLOAD_BYTES", "5242880")
+	t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8, 192.168.0.0/16")
 
 	got := loadHTTP()
 
 	want := HTTP{
 		Addr:           ":9090",
 		MaxUploadBytes: 5 * 1024 * 1024,
+		TrustedProxies: []string{"10.0.0.0/8", "192.168.0.0/16"},
 	}
 
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("loadHTTP() = %+v, want %+v", got, want)
 	}
 }

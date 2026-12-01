@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net"
 	"net/http"
 	"time"
 
@@ -30,9 +31,9 @@ func rateLimitByUser(limiter *loginLimiter, next http.Handler) http.Handler {
 }
 
 // rateLimitByIP rejects when the client IP exceeds the sliding window.
-func rateLimitByIP(limiter *loginLimiter, next http.Handler) http.Handler {
+func rateLimitByIP(limiter *loginLimiter, trustedProxies []*net.IPNet, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if limiter != nil && !limiter.Allow(clientIP(r)) {
+		if limiter != nil && !limiter.Allow(clientIP(r, trustedProxies)) {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many requests"})
 			return
 		}

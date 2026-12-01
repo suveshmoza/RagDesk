@@ -13,6 +13,18 @@ type Service struct {
 	repo Repository
 }
 
+// dummyPasswordHash equalises Argon2id cost when the org or user is missing,
+// so login latency does not reveal whether an account exists.
+var dummyPasswordHash = mustDummyHash()
+
+func mustDummyHash() string {
+	h, err := HashPassword("ragdesk-timing-equaliser")
+	if err != nil {
+		panic("auth: dummy password hash: " + err.Error())
+	}
+	return h
+}
+
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
@@ -27,11 +39,12 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 
 	org, err := s.repo.GetOrganizationBySlug(ctx, orgSlug)
 	if err != nil {
+		_ = VerifyPassword(dummyPasswordHash, input.Password)
 		return LoginResult{}, credentialOr(err)
 	}
 	user, err := s.repo.GetUserByEmail(ctx, org.ID, email)
-
 	if err != nil {
+		_ = VerifyPassword(dummyPasswordHash, input.Password)
 		return LoginResult{}, credentialOr(err)
 	}
 

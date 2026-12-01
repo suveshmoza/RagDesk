@@ -48,3 +48,20 @@ func getenvFloat(key string, fallback float64) float64 {
 	}
 	return n
 }
+
+// getenvCSV splits a comma-separated env var into trimmed non-empty parts.
+func getenvCSV(key string) []string {
+	v, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(v) == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

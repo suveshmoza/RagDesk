@@ -42,9 +42,6 @@ func run() error {
 		if errors.Is(err, bootstrap.ErrAlreadyBootstrapped) {
 			return fmt.Errorf("bootstrap already completed")
 		}
-		if errors.Is(err, bootstrap.ErrInvalidToken) {
-			return fmt.Errorf("invalid bootstrap token")
-		}
 		return err
 	}
 

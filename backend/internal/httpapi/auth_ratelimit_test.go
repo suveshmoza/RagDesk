@@ -34,7 +34,7 @@ func TestLoginLimiterWindow(t *testing.T) {
 
 func TestLoginRateLimitReturns429(t *testing.T) {
 	limiter := newLoginLimiter(2, time.Minute)
-	h := rateLimitByIP(limiter, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := rateLimitByIP(limiter, nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -64,11 +64,38 @@ func TestLoginRateLimitReturns429(t *testing.T) {
 	}
 }
 
-func TestClientIPFromXForwardedFor(t *testing.T) {
+func TestClientIPIgnoresXFFWithoutTrustedProxy(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Forwarded-For", "203.0.113.1, 10.0.0.1")
 	req.RemoteAddr = "127.0.0.1:9"
-	if got := clientIP(req); got != "203.0.113.1" {
+	if got := clientIP(req, nil); got != "127.0.0.1" {
+		t.Fatalf("clientIP = %q, want remote addr when proxies untrusted", got)
+	}
+}
+
+func TestClientIPFromXForwardedForWhenTrusted(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Forwarded-For", "203.0.113.1, 10.0.0.1")
+	req.RemoteAddr = "10.0.0.5:9"
+	trusted := parseTrustedProxies([]string{"10.0.0.0/8"})
+	if got := clientIP(req, trusted); got != "203.0.113.1" {
 		t.Fatalf("clientIP = %q", got)
+	}
+}
+
+func TestLoginLimiterSweepRemovesStaleKeys(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	l := newLoginLimiter(3, time.Minute)
+	l.now = func() time.Time { return now }
+	if !l.Allow("stale") {
+		t.Fatal("allow")
+	}
+	now = now.Add(2 * time.Minute)
+	l.sweep()
+	l.mu.Lock()
+	_, ok := l.attempts["stale"]
+	l.mu.Unlock()
+	if ok {
+		t.Fatal("stale key should be swept")
 	}
 }

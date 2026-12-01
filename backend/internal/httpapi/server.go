@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +19,8 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
 )
 
+var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
 // DBChecker verifies database readiness without exposing connection details.
 type DBChecker func(ctx context.Context) error
 
@@ -28,6 +31,7 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	uploadLimiter := newLoginLimiter(defaultUploadLimit, defaultUploadWindow)
 	queryLimiter := newLoginLimiter(defaultQueryLimit, defaultQueryWindow)
 	feedbackLimiter := newLoginLimiter(defaultFeedbackLimit, defaultFeedbackWindow)
+	trustedProxies := parseTrustedProxies(cfg.HTTP.TrustedProxies)
 
 	h := newRouteHandlers(cfg, log, db, pipeline)
 	var sessions SessionResolver
@@ -38,12 +42,12 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
 	mux.HandleFunc("GET /health/ready", handleReady(cfg, checkDB))
-	mux.Handle("POST /api/v1/auth/login", rateLimitByIP(loginLimiter, http.HandlerFunc(h.auth.Login)))
+	mux.Handle("POST /api/v1/auth/login", rateLimitByIP(loginLimiter, trustedProxies, http.HandlerFunc(h.auth.Login)))
 	mux.Handle("GET /api/v1/auth/me", Authenticate(sessions, RequireAuth(http.HandlerFunc(h.auth.Me))))
 	mux.Handle("POST /api/v1/auth/logout", Authenticate(sessions, requireCSRFWhenAuthed(http.HandlerFunc(h.auth.Logout))))
 	mux.Handle("GET /api/v1/admin/ping", Authenticate(sessions, RequireAuth(RequireRole(auth.RoleAdmin)(handleAdminPing()))))
 	mux.Handle("GET /api/v1/documents/{id}", Authenticate(sessions, RequireAuth(http.HandlerFunc(h.document.GetDocument))))
-	mux.Handle("POST /api/v1/admin/documents", adminMutatingStack(sessions, rateLimitByIP(uploadLimiter, http.HandlerFunc(h.document.CreateDocument))))
+	mux.Handle("POST /api/v1/admin/documents", adminMutatingStack(sessions, rateLimitByIP(uploadLimiter, trustedProxies, http.HandlerFunc(h.document.CreateDocument))))
 	mux.Handle("GET /api/v1/admin/documents", adminStack(sessions, http.HandlerFunc(h.document.ListDocuments)))
 	mux.Handle("DELETE /api/v1/admin/documents/{id}", adminMutatingStack(sessions, http.HandlerFunc(h.document.DeleteDocument)))
 	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(sessions, http.HandlerFunc(h.document.RetryDocument)))
@@ -106,7 +110,7 @@ func handleReady(cfg config.Config, checkDB DBChecker) http.HandlerFunc {
 func requestIDMiddleware(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get("X-Request-ID")
-		if id == "" {
+		if !requestIDPattern.MatchString(id) {
 			id = newRequestID()
 		}
 		w.Header().Set("X-Request-ID", id)

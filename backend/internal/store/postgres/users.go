@@ -43,6 +43,16 @@ func (s *Store) CountUsersByRole(ctx context.Context, role string) (int64, error
 	return n, nil
 }
 
+// AcquireBootstrapLock takes a transaction-scoped advisory lock so concurrent
+// bootstrap runs serialize on the admin-exists check. Must be called inside InTx.
+func (s *Store) AcquireBootstrapLock(ctx context.Context) error {
+	const bootstrapLockKey int64 = 0x7261676465736b // "ragdesk"
+	if err := s.q.AcquireAdvisoryXactLock(ctx, bootstrapLockKey); err != nil {
+		return store.MapError(err)
+	}
+	return nil
+}
+
 // ResetBootstrapState removes organizations and users (integration tests only).
 func (s *Store) ResetBootstrapState(ctx context.Context) error {
 	_, err := s.pool.Exec(ctx, `TRUNCATE sessions, users, organizations RESTART IDENTITY CASCADE`)
