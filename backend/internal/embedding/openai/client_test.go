@@ -60,7 +60,7 @@ func TestEmbedSuccessOrdersByIndex(t *testing.T) {
 	}
 }
 
-func TestEmbedModelMissingIsUnavailable(t *testing.T) {
+func TestEmbedModelMissingIsNotFound(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
@@ -71,7 +71,7 @@ func TestEmbedModelMissingIsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = c.Embed(context.Background(), []string{"x"})
-	if providers.KindOf(err) != providers.KindUnavailable {
+	if providers.KindOf(err) != providers.KindNotFound {
 		t.Fatalf("kind = %v err=%v", providers.KindOf(err), err)
 	}
 }

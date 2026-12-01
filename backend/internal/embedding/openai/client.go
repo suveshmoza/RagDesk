@@ -12,13 +12,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
+	"github.com/suveshmoza/ragdesk/backend/internal/vecmath"
 )
 
 const (
@@ -127,7 +127,7 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 	if err != nil {
 		return nil, providers.Unavailable(err)
 	}
-	if err := mapStatus(res.StatusCode); err != nil {
+	if err := providers.FromHTTPStatus(res.StatusCode); err != nil {
 		return nil, err
 	}
 
@@ -147,7 +147,7 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 		if len(vec) != c.dimensions {
 			return nil, providers.NewError(providers.KindInvalidRequest, "embedding dimension mismatch")
 		}
-		out[i] = l2normalize(vec)
+		out[i] = vecmath.L2Normalize(vec)
 	}
 	return out, nil
 }
@@ -179,20 +179,4 @@ func orderEmbeddings(n int, data []embedItem) ([][]float32, error) {
 		out[i] = item.Embedding
 	}
 	return out, nil
-}
-
-func l2normalize(v []float32) []float32 {
-	var sum float64
-	for _, x := range v {
-		sum += float64(x) * float64(x)
-	}
-	if sum == 0 {
-		return v
-	}
-	inv := float32(1 / math.Sqrt(sum))
-	out := make([]float32, len(v))
-	for i, x := range v {
-		out[i] = x * inv
-	}
-	return out
 }

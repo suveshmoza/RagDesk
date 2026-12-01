@@ -2,13 +2,13 @@ package memory
 
 import (
 	"context"
-	"math"
 	"sort"
 	"sync"
 
 	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/vector"
+	"github.com/suveshmoza/ragdesk/backend/internal/vecmath"
 )
 
 // Store is an in-memory vector.Store with mandatory org filtering.
@@ -76,10 +76,10 @@ func (s *Store) Query(ctx context.Context, req vector.QueryRequest) ([]vector.Qu
 
 	ids := s.byOrgID[req.OrgID]
 	hits := make([]vector.QueryHit, 0, len(ids))
-	q := l2normalize(req.Vector)
+	q := vecmath.L2Normalize(req.Vector)
 	for id := range ids {
 		rec := s.byID[id]
-		score := cosine(q, l2normalize(rec.Vector))
+		score := cosine(q, vecmath.L2Normalize(rec.Vector))
 		hits = append(hits, vector.QueryHit{
 			ID:       rec.ID,
 			Score:    score,
@@ -146,26 +146,6 @@ func cosine(a, b []float32) float32 {
 		sum += float64(a[i]) * float64(b[i])
 	}
 	return float32(sum)
-}
-
-func l2normalize(v []float32) []float32 {
-	var sum float64
-	for _, x := range v {
-		sum += float64(x) * float64(x)
-	}
-	if sum == 0 {
-		out := make([]float32, len(v))
-		if len(out) > 0 {
-			out[0] = 1
-		}
-		return out
-	}
-	inv := float32(1 / math.Sqrt(sum))
-	out := make([]float32, len(v))
-	for i, x := range v {
-		out[i] = x * inv
-	}
-	return out
 }
 
 func mapCtx(err error) error {

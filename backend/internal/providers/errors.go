@@ -10,14 +10,16 @@ type Kind uint8
 const (
 	KindUnknown Kind = iota
 	KindTimeout
-	KindCancelled
+	KindCanceled
 	KindRateLimit
 	KindAuth
 	KindInvalidRequest
 	KindUnavailable
 	KindNotFound
-	KindCanceled
 )
+
+// KindCancelled is a historical alias for KindCanceled.
+const KindCancelled = KindCanceled
 
 type Error struct {
 	Kind Kind

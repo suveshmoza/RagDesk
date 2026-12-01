@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"math"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/embedding"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
+	"github.com/suveshmoza/ragdesk/backend/internal/vecmath"
 )
 
 // Client is a deterministic embedding.Client backed by SHA-256 of each text.
@@ -82,22 +82,5 @@ func hashEmbed(text string, dim int) []float32 {
 		// Map to (-1, 1)
 		v[i] = float32(int32(bits)) / float32(1<<31)
 	}
-	return l2normalize(v)
-}
-
-func l2normalize(v []float32) []float32 {
-	var sum float64
-	for _, x := range v {
-		sum += float64(x) * float64(x)
-	}
-	if sum == 0 {
-		v[0] = 1
-		return v
-	}
-	inv := float32(1 / math.Sqrt(sum))
-	out := make([]float32, len(v))
-	for i, x := range v {
-		out[i] = x * inv
-	}
-	return out
+	return vecmath.L2Normalize(v)
 }

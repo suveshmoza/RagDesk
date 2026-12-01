@@ -8,7 +8,7 @@ func ResultLabel(err error) string {
 	switch KindOf(err) {
 	case KindTimeout:
 		return "timeout"
-	case KindCancelled, KindCanceled:
+	case KindCanceled:
 		return "cancelled"
 	case KindRateLimit:
 		return "rate_limit"

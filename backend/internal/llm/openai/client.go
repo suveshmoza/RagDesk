@@ -94,7 +94,7 @@ func (c *Client) Generate(ctx context.Context, req llm.GenerateRequest) (llm.Gen
 	if err != nil {
 		return llm.GenerateResult{}, providers.Unavailable(err)
 	}
-	if err := mapStatus(res.StatusCode); err != nil {
+	if err := providers.FromHTTPStatus(res.StatusCode); err != nil {
 		return llm.GenerateResult{}, err
 	}
 
@@ -134,7 +134,7 @@ func (c *Client) Stream(ctx context.Context, req llm.GenerateRequest) (<-chan ll
 	if err != nil {
 		return nil, mapTransportErr(err)
 	}
-	if err := mapStatus(res.StatusCode); err != nil {
+	if err := providers.FromHTTPStatus(res.StatusCode); err != nil {
 		res.Body.Close()
 		return nil, err
 	}
@@ -246,21 +246,6 @@ func sseData(line []byte) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(strings.TrimPrefix(s, "data:")), true
-}
-
-func mapStatus(code int) error {
-	switch {
-	case code == http.StatusNotFound:
-		return providers.Unavailable(fmt.Errorf("model not available"))
-	case code == http.StatusTooManyRequests:
-		return providers.RateLimit(fmt.Errorf("rate limited"))
-	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return providers.Auth(fmt.Errorf("unauthorized"))
-	case code < 200 || code >= 300:
-		return providers.Unavailable(fmt.Errorf("openai status %d", code))
-	default:
-		return nil
-	}
 }
 
 func mapTransportErr(err error) error {
