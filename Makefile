@@ -134,7 +134,7 @@ test-e2e:
 	@echo "E2E tests land in a later phase."
 
 lint:
-	cd backend && go vet ./...
+	cd backend && golangci-lint run ./...
 	cd frontend && pnpm lint && pnpm typecheck
 
 fmt:
@@ -142,10 +142,11 @@ fmt:
 	cd frontend && pnpm format
 
 check: compose-config test lint
-	cd backend && go build -o /tmp/ragdesk-api ./cmd/api
-	cd backend && go build -o /tmp/ragdesk-worker ./cmd/ingest-worker
-	cd backend && go build -o /tmp/ragdesk-migrate ./cmd/migrate
-	cd backend && go build -o /tmp/ragdesk-bootstrap ./cmd/bootstrap
+	cd backend && go mod tidy -diff
+	cd backend && sqlc diff
+	cd backend && go test -race -count=1 ./...
+	cd backend && go build -o /tmp/ragdesk ./cmd/ragdesk
+	cd backend && go build ./...
 	cd frontend && pnpm build
 
 build-frontend:
