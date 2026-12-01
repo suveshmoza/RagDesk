@@ -29,23 +29,29 @@ func NewMux(cfg config.Config, log *slog.Logger, checkDB DBChecker, db *postgres
 	queryLimiter := newLoginLimiter(defaultQueryLimit, defaultQueryWindow)
 	feedbackLimiter := newLoginLimiter(defaultFeedbackLimit, defaultFeedbackWindow)
 
+	h := newRouteHandlers(cfg, log, db, pipeline)
+	var sessions SessionResolver
+	if h.sessions != nil {
+		sessions = h.sessions
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", handleLive)
 	mux.HandleFunc("GET /health/ready", handleReady(cfg, checkDB))
-	mux.Handle("POST /api/v1/auth/login", handleLogin(cfg, db, loginLimiter))
-	mux.Handle("GET /api/v1/auth/me", Authenticate(db, RequireAuth(handleMe(cfg))))
-	mux.Handle("POST /api/v1/auth/logout", Authenticate(db, requireCSRFWhenAuthed(handleLogout(cfg, db))))
-	mux.Handle("GET /api/v1/admin/ping", Authenticate(db, RequireAuth(RequireRole(auth.RoleAdmin)(handleAdminPing()))))
-	mux.Handle("GET /api/v1/documents/{id}", Authenticate(db, RequireAuth(handleGetDocument(db))))
-	mux.Handle("POST /api/v1/admin/documents", adminMutatingStack(db, handleCreateDocument(cfg, db, uploadLimiter)))
-	mux.Handle("GET /api/v1/admin/documents", adminStack(db, handleListDocuments(db)))
-	mux.Handle("DELETE /api/v1/admin/documents/{id}", adminMutatingStack(db, handleDeleteDocument(db)))
-	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(db, handleRetryDocument(db)))
-	mux.Handle("POST /api/v1/queries", authMutatingStack(db, handleCreateQuery(cfg, log, db, pipeline, queryLimiter)))
-	mux.Handle("PUT /api/v1/queries/{id}/feedback", authMutatingStack(db, handleUpsertFeedback(db, feedbackLimiter)))
-	mux.Handle("GET /api/v1/dashboard/summary", authStack(db, handleDashboardSummary(cfg, db)))
-	mux.Handle("GET /api/v1/dashboard/feedback-series", authStack(db, handleDashboardFeedbackSeries(cfg, db)))
-	mux.Handle("GET /api/v1/dashboard/knowledge-gaps", authStack(db, handleDashboardKnowledgeGaps(cfg, db)))
+	mux.Handle("POST /api/v1/auth/login", rateLimitByIP(loginLimiter, http.HandlerFunc(h.auth.Login)))
+	mux.Handle("GET /api/v1/auth/me", Authenticate(sessions, RequireAuth(http.HandlerFunc(h.auth.Me))))
+	mux.Handle("POST /api/v1/auth/logout", Authenticate(sessions, requireCSRFWhenAuthed(http.HandlerFunc(h.auth.Logout))))
+	mux.Handle("GET /api/v1/admin/ping", Authenticate(sessions, RequireAuth(RequireRole(auth.RoleAdmin)(handleAdminPing()))))
+	mux.Handle("GET /api/v1/documents/{id}", Authenticate(sessions, RequireAuth(http.HandlerFunc(h.document.GetDocument))))
+	mux.Handle("POST /api/v1/admin/documents", adminMutatingStack(sessions, rateLimitByIP(uploadLimiter, http.HandlerFunc(h.document.CreateDocument))))
+	mux.Handle("GET /api/v1/admin/documents", adminStack(sessions, http.HandlerFunc(h.document.ListDocuments)))
+	mux.Handle("DELETE /api/v1/admin/documents/{id}", adminMutatingStack(sessions, http.HandlerFunc(h.document.DeleteDocument)))
+	mux.Handle("POST /api/v1/admin/documents/{id}/retry", adminMutatingStack(sessions, http.HandlerFunc(h.document.RetryDocument)))
+	mux.Handle("POST /api/v1/queries", authMutatingStack(sessions, rateLimitByUser(queryLimiter, http.HandlerFunc(h.query.CreateQuery))))
+	mux.Handle("PUT /api/v1/queries/{id}/feedback", authMutatingStack(sessions, rateLimitByUser(feedbackLimiter, http.HandlerFunc(h.feedback.UpsertFeedback))))
+	mux.Handle("GET /api/v1/dashboard/summary", authStack(sessions, http.HandlerFunc(h.dashboard.Summary)))
+	mux.Handle("GET /api/v1/dashboard/feedback-series", authStack(sessions, http.HandlerFunc(h.dashboard.FeedbackSeries)))
+	mux.Handle("GET /api/v1/dashboard/knowledge-gaps", authStack(sessions, http.HandlerFunc(h.dashboard.KnowledgeGaps)))
 	return requestIDMiddleware(log, mux)
 }
 

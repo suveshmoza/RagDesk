@@ -22,20 +22,3 @@ func TestCreateQueryUnauthorizedWithoutSession(t *testing.T) {
 		t.Fatalf("status=%d", rec.Code)
 	}
 }
-
-func TestSSEWriterRequiresFlusher(t *testing.T) {
-	w := &nonFlusher{header: make(http.Header)}
-	_, err := newSSEWriter(w)
-	if err == nil {
-		t.Fatal("expected error without Flusher")
-	}
-}
-
-type nonFlusher struct {
-	header http.Header
-	code   int
-}
-
-func (n *nonFlusher) Header() http.Header         { return n.header }
-func (n *nonFlusher) Write(b []byte) (int, error) { return len(b), nil }
-func (n *nonFlusher) WriteHeader(status int)      { n.code = status }

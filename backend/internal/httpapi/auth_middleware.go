@@ -1,27 +1,31 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/auth"
-	"github.com/suveshmoza/ragdesk/backend/internal/store"
-	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
+
+// SessionResolver looks up a session cookie. ErrSessionNotFound means anonymous.
+type SessionResolver interface {
+	ResolveSession(ctx context.Context, rawToken string) (auth.Context, error)
+}
 
 // Authenticate looks up a session cookie and attaches auth.Context when valid.
 // Missing or expired sessions continue as anonymous; RequireAuth rejects those.
-func Authenticate(db *postgres.Store, next http.Handler) http.Handler {
+func Authenticate(sessions SessionResolver, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := auth.SessionTokenFromRequest(r)
-		if err != nil || db == nil {
+		if err != nil || sessions == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		row, err := db.GetSessionWithUser(r.Context(), auth.HashSessionToken(raw))
+		ac, err := sessions.ResolveSession(r.Context(), raw)
 		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
+			if errors.Is(err, auth.ErrSessionNotFound) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -29,16 +33,7 @@ func Authenticate(db *postgres.Store, next http.Handler) http.Handler {
 			return
 		}
 
-		ctx := auth.WithContext(r.Context(), auth.Context{
-			UserID:    row.User.ID,
-			OrgID:     row.User.OrgID,
-			OrgSlug:   row.Organization.Slug,
-			OrgName:   row.Organization.Name,
-			Role:      row.User.Role,
-			Email:     row.User.Email,
-			SessionID: row.Session.ID,
-		})
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, r.WithContext(auth.WithContext(r.Context(), ac)))
 	})
 }
 

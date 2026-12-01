@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
 )
 
 func TestLoginLimiterWindow(t *testing.T) {
@@ -35,13 +33,13 @@ func TestLoginLimiterWindow(t *testing.T) {
 }
 
 func TestLoginRateLimitReturns429(t *testing.T) {
-	cfg := config.Config{HTTP: config.HTTP{Addr: ":8080"}, AppEnv: "test", LogLevel: "info", Shutdown: time.Second}
 	limiter := newLoginLimiter(2, time.Minute)
-	h := handleLogin(cfg, nil, limiter)
+	h := rateLimitByIP(limiter, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
 
-	body := `{"org_slug":"local","email":"admin@local.test","password":"x"}`
 	for i := 0; i < 2; i++ {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{}`))
 		req.RemoteAddr = "10.0.0.1:1234"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -50,7 +48,7 @@ func TestLoginRateLimitReturns429(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{}`))
 	req.RemoteAddr = "10.0.0.1:1234"
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
