@@ -16,6 +16,8 @@ make up-observe
 
 `make up-observe` sends traces to `http://otel-collector:4318`. `make up` does not send traces.
 
+After the stack is up, run `make verify-observe` to check health, Jaeger, Grafana, Prometheus, and that key metric names resolve. Then upload a document and ask a question: Jaeger should show an `http.request` that continues into `ingest.job`, and a separate `query.stream` waterfall.
+
 The API and worker serve metrics on `METRICS_ADDR` (default `:9091`). That port is not published to your machine. Prometheus reads `api:9091` and `worker:9091` inside Docker. Metrics stay on that port. They are not sent with the traces.
 
 If you run the API and the worker on the host together, set `METRICS_ADDR=:9092` on the worker so they do not share a port.

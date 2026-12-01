@@ -11,7 +11,7 @@ docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
 
 `last_error` is already sanitized and truncated. Do not join `documents.raw_content` or `chunks.content` into this query.
 
-In Jaeger, search the job's `traceparent` only if you stored it out of band. The trace shows stage spans (`ingest.normalize`, `ingest.embed`, `ingest.upsert`) and a low-cardinality error status.
+In Jaeger, open the upload request that enqueued the job (or search for span `ingest.job`). The worker continues the W3C `traceparent` stored on the job row, so stage spans (`ingest.normalize`, `ingest.embed`, `ingest.upsert`) hang under that parent. Error status text is the fixed low-cardinality word `error`, not the provider body.
 
 ## Recover
 
