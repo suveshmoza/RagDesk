@@ -2,6 +2,7 @@ package document
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/google/uuid"
@@ -52,6 +53,10 @@ func (s *Service) GetDocumentByID(ctx context.Context, orgID, id uuid.UUID) (Doc
 	return s.repo.GetDocumentByID(ctx, orgID, id)
 }
 
+func (s *Service) GetDocumentByContentHash(ctx context.Context, orgID uuid.UUID, contentHash string) (Document, error) {
+	return s.repo.GetDocumentByContentHash(ctx, orgID, contentHash)
+}
+
 func (s *Service) ListDocuments(ctx context.Context, orgID uuid.UUID, filter ListFilter) ([]Document, error) {
 	if filter.Limit <= 0 || filter.Limit > MaxListLimit {
 		filter.Limit = DefaultListLimit
@@ -60,18 +65,37 @@ func (s *Service) ListDocuments(ctx context.Context, orgID uuid.UUID, filter Lis
 }
 
 func (s *Service) CreateDocument(ctx context.Context, orgID uuid.UUID, title, canonical string) (CreateResult, error) {
-	hash := ingestion.ContentHash(canonical)
-	doc, err := s.repo.CreateDocument(ctx, NewDocument{
+	return s.createAndEnqueue(ctx, NewDocument{
 		OrgID:       orgID,
 		SourceType:  SourceUpload,
 		Title:       title,
 		RawContent:  canonical,
-		ContentHash: hash,
+		ContentHash: ingestion.ContentHash(canonical),
 		Status:      StatusPending,
 		Version:     1,
 	})
+}
+
+// ImportSeed inserts a seed-sourced document and enqueues an index job.
+func (s *Service) ImportSeed(ctx context.Context, orgID uuid.UUID, title, canonical, sourceURI string) (CreateResult, error) {
+	uri := sourceURI
+	return s.createAndEnqueue(ctx, NewDocument{
+		OrgID:       orgID,
+		SourceType:  SourceSeed,
+		SourceUri:   &uri,
+		Title:       title,
+		RawContent:  canonical,
+		ContentHash: ingestion.ContentHash(canonical),
+		Status:      StatusPending,
+		Version:     1,
+		Metadata:    json.RawMessage(`{"seed":true}`),
+	})
+}
+
+func (s *Service) createAndEnqueue(ctx context.Context, in NewDocument) (CreateResult, error) {
+	doc, err := s.repo.CreateDocument(ctx, in)
 	if errors.Is(err, ErrDocumentAlreadyExists) {
-		existing, lookupErr := s.repo.GetDocumentByContentHash(ctx, orgID, hash)
+		existing, lookupErr := s.repo.GetDocumentByContentHash(ctx, in.OrgID, in.ContentHash)
 		if lookupErr != nil {
 			return CreateResult{}, lookupErr
 		}
@@ -83,7 +107,7 @@ func (s *Service) CreateDocument(ctx context.Context, orgID uuid.UUID, title, ca
 	if s.jobs == nil {
 		return CreateResult{}, errors.New("index queue unavailable")
 	}
-	jobID, err := s.jobs.EnqueueIndex(ctx, orgID, doc.ID)
+	jobID, err := s.jobs.EnqueueIndex(ctx, in.OrgID, doc.ID)
 	if err != nil {
 		return CreateResult{}, err
 	}
