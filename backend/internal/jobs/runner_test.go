@@ -3,11 +3,17 @@ package jobs
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type memRepo struct {
@@ -86,6 +92,78 @@ func TestRunnerReleasesOnLeaseLost(t *testing.T) {
 	}
 	if repo.failed.Load() != 0 {
 		t.Fatalf("failed=%d want 0", repo.failed.Load())
+	}
+}
+
+func TestRunnerContinuesJobTrace(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+		sdktrace.WithSyncer(exporter),
+	)
+	prevTP := otel.GetTracerProvider()
+	prevProp := otel.GetTextMapPropagator()
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prevTP)
+		otel.SetTextMapPropagator(prevProp)
+		_ = tp.Shutdown(context.Background())
+	})
+
+	parentCtx, parent := observability.Start(context.Background(), "http.request")
+	header := observability.InjectTraceparent(parentCtx)
+	parentTraceID := parent.SpanContext().TraceID().String()
+	parent.End()
+	if header == "" {
+		t.Fatal("expected parent traceparent")
+	}
+
+	repo := &memRepo{job: Job{
+		ID: uuid.New(), OrgID: uuid.New(), DocumentID: uuid.New(),
+		Operation: OperationIndex, Status: StatusRunning,
+		AttemptCount: 1, MaxAttempts: 3, Traceparent: header,
+	}}
+	svc := NewService(repo)
+
+	var seenTrace string
+	runner, err := NewRunner(RunnerConfig{
+		Service: svc,
+		Processor: procFunc(func(ctx context.Context, _ Job, _ string) error {
+			seenTrace = observability.InjectTraceparent(ctx)
+			return nil
+		}),
+		WorkerID:  "w1",
+		IdlePoll:  time.Millisecond,
+		ClaimWait: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(40 * time.Millisecond)
+		cancel()
+	}()
+	_ = runner.Run(ctx)
+
+	if seenTrace == "" {
+		t.Fatal("processor never saw a trace")
+	}
+	if !strings.Contains(seenTrace, parentTraceID) {
+		t.Fatalf("processor traceparent=%q missing parent %s", seenTrace, parentTraceID)
+	}
+	var foundJobSpan bool
+	for _, sp := range exporter.GetSpans() {
+		if sp.Name == "ingest.job" {
+			foundJobSpan = true
+			if sp.SpanContext.TraceID().String() != parentTraceID {
+				t.Fatalf("ingest.job trace=%s want %s", sp.SpanContext.TraceID(), parentTraceID)
+			}
+		}
+	}
+	if !foundJobSpan {
+		t.Fatal("missing ingest.job span")
 	}
 }
 

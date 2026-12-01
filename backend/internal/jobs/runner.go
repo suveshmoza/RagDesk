@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 )
 
 const (
@@ -151,6 +153,13 @@ func (r *Runner) process(ctx context.Context, job Job) (err error) {
 			err = fmt.Errorf("panic: %v", rec)
 		}
 	}()
+	ctx = observability.ExtractTraceparent(ctx, job.Traceparent)
+	ctx, span := observability.Start(ctx, "ingest.job",
+		observability.AttrJobID.String(job.ID.String()),
+		observability.AttrOrgID.String(job.OrgID.String()),
+		observability.AttrOperation.String(string(job.Operation)),
+	)
+	defer func() { observability.End(span, err) }()
 	return r.processor.Process(ctx, job, r.workerID)
 }
 

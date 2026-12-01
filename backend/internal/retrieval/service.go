@@ -280,6 +280,7 @@ func (s *Service) observeStage(ctx context.Context, stage string, d time.Duratio
 }
 
 func (s *Service) observeTotals(ctx context.Context, attrs []any, hitCount, selectedCount int) {
+	observability.DefaultMetrics.ObserveRetrievalTotals(hitCount, selectedCount)
 	if s.log == nil {
 		return
 	}

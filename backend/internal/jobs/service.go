@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 )
 
 const (
@@ -79,7 +80,11 @@ func (s *Service) Fail(ctx context.Context, job *Job, workerID string, cause err
 		return s.repo.DeadLetter(ctx, job.ID, workerID, lastError)
 	}
 	delay := backoffWithJitter(job.AttemptCount, retryBase, retryCap)
-	return s.repo.FailRetry(ctx, job.ID, workerID, time.Now().Add(delay), lastError)
+	err := s.repo.FailRetry(ctx, job.ID, workerID, time.Now().Add(delay), lastError)
+	if err == nil {
+		observability.DefaultMetrics.ObserveIngestionRetry(string(job.Operation))
+	}
+	return err
 }
 
 // FailPermanent dead-letters the job without another attempt.

@@ -33,6 +33,9 @@ type Metrics struct {
 	IngestionRetries       *prometheus.CounterVec
 	QueueDepth             *prometheus.GaugeVec
 	QueueOldestAge         prometheus.Gauge
+	RetrievalHits          prometheus.Counter
+	RetrievalSelected      prometheus.Counter
+	RetrievalEmpty         prometheus.Counter
 
 	collectors []prometheus.Collector
 }
@@ -105,12 +108,25 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "ragdesk_ingestion_queue_oldest_age_seconds",
 			Help: "Age of the oldest queued or retrying ingestion job.",
 		}),
+		RetrievalHits: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "ragdesk_retrieval_hits_total",
+			Help: "Hydrated retrieval hits considered for context selection.",
+		}),
+		RetrievalSelected: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "ragdesk_retrieval_selected_total",
+			Help: "Retrieval hits selected into the prompt context.",
+		}),
+		RetrievalEmpty: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "ragdesk_retrieval_empty_total",
+			Help: "Retrieval calls that produced zero hydrated hits.",
+		}),
 	}
 	m.collectors = []prometheus.Collector{
 		m.HTTPRequests, m.HTTPDuration, m.QueryDuration, m.QueryTTFT,
 		m.ProviderCalls, m.ProviderDuration, m.Tokens, m.EstimatedCost,
 		m.IngestionJobs, m.IngestionDuration, m.IngestionStageDuration, m.IngestionRetries,
 		m.QueueDepth, m.QueueOldestAge,
+		m.RetrievalHits, m.RetrievalSelected, m.RetrievalEmpty,
 	}
 	if reg != nil {
 		reg.MustRegister(m.collectors...)
@@ -225,6 +241,22 @@ func (m *Metrics) SetQueueOldestAge(seconds float64) {
 		seconds = 0
 	}
 	m.QueueOldestAge.Set(seconds)
+}
+
+// ObserveRetrievalTotals records hydrated and selected hit counts (no org/query labels).
+func (m *Metrics) ObserveRetrievalTotals(hitCount, selectedCount int) {
+	if m == nil {
+		return
+	}
+	if hitCount > 0 {
+		m.RetrievalHits.Add(float64(hitCount))
+	}
+	if selectedCount > 0 {
+		m.RetrievalSelected.Add(float64(selectedCount))
+	}
+	if hitCount == 0 {
+		m.RetrievalEmpty.Inc()
+	}
 }
 
 func boundedOperation(operation string) string {
