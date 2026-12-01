@@ -7,6 +7,13 @@ import (
 	"github.com/google/uuid"
 )
 
+// SessionInfo is a live session joined with its user and organization.
+type SessionInfo struct {
+	SessionID uuid.UUID
+	User      User
+	Org       Organization
+}
+
 type Repository interface {
 	GetOrganizationBySlug(
 		ctx context.Context,
@@ -25,6 +32,11 @@ type Repository interface {
 		tokenHash string,
 		expires time.Time,
 	) error
+
+	GetSessionWithUser(
+		ctx context.Context,
+		tokenHash string,
+	) (SessionInfo, error)
 
 	DeleteSessionByTokenHash(
 		ctx context.Context,

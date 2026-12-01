@@ -88,3 +88,35 @@ func (r *Repository) DeleteSessionByTokenHash(
 	}
 	return nil
 }
+
+func (r *Repository) GetSessionWithUser(
+	ctx context.Context,
+	tokenHash string,
+) (auth.SessionInfo, error) {
+	row, err := r.queries.GetSessionWithUser(ctx, tokenHash)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return auth.SessionInfo{}, auth.ErrSessionNotFound
+		}
+		return auth.SessionInfo{}, err
+	}
+	hash := ""
+	if row.User.PasswordHash != nil {
+		hash = *row.User.PasswordHash
+	}
+	return auth.SessionInfo{
+		SessionID: row.Session.ID,
+		User: auth.User{
+			ID:           row.User.ID,
+			OrgID:        row.User.OrgID,
+			Email:        row.User.Email,
+			Role:         row.User.Role,
+			PasswordHash: hash,
+		},
+		Org: auth.Organization{
+			ID:   row.Organization.ID,
+			Slug: row.Organization.Slug,
+			Name: row.Organization.Name,
+		},
+	}, nil
+}

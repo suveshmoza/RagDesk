@@ -70,6 +70,27 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 	return s.repo.DeleteSessionByTokenHash(ctx, hash)
 }
 
+// ResolveSession loads a principal from a raw session cookie value.
+// Missing or expired sessions return ErrSessionNotFound.
+func (s *Service) ResolveSession(ctx context.Context, rawToken string) (Context, error) {
+	if s == nil || s.repo == nil || strings.TrimSpace(rawToken) == "" {
+		return Context{}, ErrSessionNotFound
+	}
+	info, err := s.repo.GetSessionWithUser(ctx, HashSessionToken(rawToken))
+	if err != nil {
+		return Context{}, err
+	}
+	return Context{
+		UserID:    info.User.ID,
+		OrgID:     info.User.OrgID,
+		OrgSlug:   info.Org.Slug,
+		OrgName:   info.Org.Name,
+		Role:      info.User.Role,
+		Email:     info.User.Email,
+		SessionID: info.SessionID,
+	}, nil
+}
+
 func credentialOr(err error) error {
 	if errors.Is(err, ErrOrganizationNotFound) || errors.Is(err, ErrUserNotFound) || errors.Is(err, store.ErrNotFound) {
 		return ErrInvalidCredentials

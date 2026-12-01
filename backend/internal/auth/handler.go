@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,6 +34,14 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "malformed request"})
 		return
 	}
+	if strings.TrimSpace(input.OrgSlug) == "" || strings.TrimSpace(input.Email) == "" || input.Password == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "malformed request"})
+		return
+	}
+	if h == nil || h.service == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error"})
+		return
+	}
 
 	result, err := h.service.Login(r.Context(), input)
 	if err != nil {
@@ -49,11 +58,17 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/v1/auth/logout
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
-	if rawToken, err := SessionTokenFromRequest(r); err == nil {
-		h.service.Logout(r.Context(), rawToken)
+	if h != nil && h.service != nil {
+		if rawToken, err := SessionTokenFromRequest(r); err == nil {
+			_ = h.service.Logout(r.Context(), rawToken)
+		}
 	}
-	ClearSessionCookie(w, h.cookies)
-	ClearCSRFCookie(w, h.cookies)
+	opts := CookieOptions{}
+	if h != nil {
+		opts = h.cookies
+	}
+	ClearSessionCookie(w, opts)
+	ClearCSRFCookie(w, opts)
 	w.WriteHeader(http.StatusNoContent)
 }
 
