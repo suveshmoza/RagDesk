@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -29,7 +30,7 @@ type Logger interface {
 }
 
 // Runner owns the worker loop:
-// claim -> process -> complete/fail.
+// claim -> process -> complete/fail/release.
 type Runner struct {
 	jobs        *Service
 	processor   Processor
@@ -89,32 +90,26 @@ func NewRunner(cfg RunnerConfig) (*Runner, error) {
 // Run keeps looking for work until the worker is stopped.
 func (r *Runner) Run(ctx context.Context) error {
 	for {
-		// Stop when the application is shutting down.
 		if ctx.Err() != nil {
 			return nil
 		}
 
-		// Don't wait forever if the database/queue is unavailable.
 		claimCtx, claimCancel := context.WithTimeout(ctx, r.claimWait)
 		job, err := r.jobs.Claim(claimCtx, r.workerID, r.lease)
 		claimCancel()
 		if err != nil {
-			// Context cancellation means the application is shutting down.
 			if ctx.Err() != nil {
 				return nil
 			}
-			// An empty queue or claim timeout is normal, other errors are worth logging.
 			if !errors.Is(err, ErrJobNotFound) && !errors.Is(err, context.DeadlineExceeded) {
 				r.error("claim job", "err", sanitizeError(err))
 			}
-			// Avoid hammering the database when there is no work.
 			if !r.wait(ctx) {
 				return nil
 			}
 			continue
 		}
 
-		//
 		r.info("claimed job",
 			"job_id", job.ID,
 			"org_id", job.OrgID,
@@ -122,34 +117,57 @@ func (r *Runner) Run(ctx context.Context) error {
 			"operation", job.Operation,
 		)
 
-		// Give the processor its own timeout so one stuck job can't run forever.
 		jobCtx, jobCancel := context.WithTimeout(ctx, r.jobTimeout)
-		procErr := r.processor.Process(jobCtx, job, r.workerID)
+		procErr := r.process(jobCtx, job)
 		jobCancel()
 
-		// Finalization gets its own context so we can still update the job
-		// even if the main worker context was canceled during processing.
 		finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), r.claimWait)
-		if procErr != nil {
+		switch {
+		case procErr == nil:
+			if err := r.jobs.Complete(finCtx, job.ID, r.workerID); err != nil {
+				r.error("complete job", "err", sanitizeError(err), "job_id", job.ID)
+			} else {
+				r.info("completed job", "job_id", job.ID, "operation", job.Operation)
+			}
+		case shouldRelease(procErr, ctx):
+			if err := r.jobs.Release(finCtx, job.ID, r.workerID); err != nil && !errors.Is(err, ErrJobNotFound) {
+				r.error("release job", "err", sanitizeError(err), "job_id", job.ID)
+			} else {
+				r.info("released job", "job_id", job.ID, "reason", sanitizeError(procErr))
+			}
+		default:
 			r.fail(finCtx, &job, procErr)
-			finCancel()
-			continue
-		}
-		// Processing succeeded, so mark the job as completed in the database.
-		if err := r.jobs.Complete(finCtx, job.ID, r.workerID); err != nil {
-			r.error("complete job", "err", sanitizeError(err), "job_id", job.ID)
-		} else {
-			r.info("completed job", "job_id", job.ID, "operation", job.Operation)
 		}
 		finCancel()
 	}
+}
+
+func (r *Runner) process(ctx context.Context, job Job) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("panic: %v", rec)
+		}
+	}()
+	return r.processor.Process(ctx, job, r.workerID)
+}
+
+func shouldRelease(procErr error, runCtx context.Context) bool {
+	if errors.Is(procErr, ErrLeaseLost) {
+		return true
+	}
+	if runCtx.Err() != nil {
+		return true
+	}
+	if errors.Is(procErr, context.Canceled) && !errors.Is(procErr, context.DeadlineExceeded) {
+		return true
+	}
+	return false
 }
 
 func (r *Runner) fail(ctx context.Context, job *Job, procErr error) {
 	var err error
 	permanent := r.permanent(procErr)
 
-	// Permanent errors go directly to dead-letter; other errors can retry.
 	if permanent {
 		err = r.jobs.FailPermanent(ctx, job, r.workerID, procErr)
 	} else {
@@ -163,7 +181,6 @@ func (r *Runner) fail(ctx context.Context, job *Job, procErr error) {
 }
 
 func (r *Runner) permanent(err error) bool {
-	// Allow the caller to provide custom rules for classifying errors.
 	if r.isPermanent != nil && r.isPermanent(err) {
 		return true
 	}
@@ -174,7 +191,6 @@ func (r *Runner) permanent(err error) bool {
 func (r *Runner) wait(ctx context.Context) bool {
 	timer := time.NewTimer(r.idlePoll)
 	defer timer.Stop()
-	// Wait for either the poll interval or shutdown, whichever happens first.
 	select {
 	case <-ctx.Done():
 		return false
