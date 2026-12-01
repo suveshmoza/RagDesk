@@ -11,5 +11,5 @@ func (s *Store) Jobs() *jobs.Service {
 	if s == nil {
 		return nil
 	}
-	return jobs.NewService(jobrepo.NewJobRepository(s.q))
+	return jobs.NewService(jobrepo.NewJobRepository(s.q)).WithNotifier(s)
 }

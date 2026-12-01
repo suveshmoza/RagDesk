@@ -19,7 +19,7 @@ import (
 
 const (
 	claimLease   = time.Minute
-	idlePoll     = 2 * time.Second
+	idlePoll     = 30 * time.Second // fallback when LISTEN reconnects or misses a NOTIFY
 	claimTimeout = 15 * time.Second
 	jobTimeout   = 10 * time.Minute
 )
@@ -108,6 +108,10 @@ func RunWorker(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		},
 	})
 
+	waker, err := postgres.NewListenWaker(ctx, pool)
+	if err != nil {
+		return fmt.Errorf("job waker: %w", err)
+	}
 	runner, err := jobs.NewRunner(jobs.RunnerConfig{
 		Service:     svc,
 		Processor:   processor,
@@ -116,6 +120,7 @@ func RunWorker(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		IdlePoll:    idlePoll,
 		ClaimWait:   claimTimeout,
 		JobTimeout:  jobTimeout,
+		Waker:       waker,
 		IsPermanent: ingestion.IsPermanent,
 		Log:         log,
 	})

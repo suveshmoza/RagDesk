@@ -39,6 +39,7 @@ type Runner struct {
 	idlePoll    time.Duration
 	claimWait   time.Duration
 	jobTimeout  time.Duration
+	waker       Waker
 	isPermanent func(error) bool
 	log         Logger
 }
@@ -51,6 +52,7 @@ type RunnerConfig struct {
 	IdlePoll    time.Duration
 	ClaimWait   time.Duration
 	JobTimeout  time.Duration
+	Waker       Waker // optional LISTEN/NOTIFY; IdlePoll remains the reconnect fallback
 	IsPermanent func(error) bool
 	Log         Logger
 }
@@ -82,6 +84,7 @@ func NewRunner(cfg RunnerConfig) (*Runner, error) {
 		idlePoll:    cfg.IdlePoll,
 		claimWait:   cfg.ClaimWait,
 		jobTimeout:  cfg.JobTimeout,
+		waker:       cfg.Waker,
 		isPermanent: cfg.IsPermanent,
 		log:         cfg.Log,
 	}, nil
@@ -189,6 +192,12 @@ func (r *Runner) permanent(err error) bool {
 }
 
 func (r *Runner) wait(ctx context.Context) bool {
+	if r.waker != nil {
+		wakeCtx, cancel := context.WithTimeout(ctx, r.idlePoll)
+		_ = r.waker.Wait(wakeCtx)
+		cancel()
+		return ctx.Err() == nil
+	}
 	timer := time.NewTimer(r.idlePoll)
 	defer timer.Stop()
 	select {

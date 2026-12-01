@@ -14,19 +14,40 @@ const (
 	retryCap  = time.Minute
 )
 
+// Notifier wakes idle workers after enqueue (best-effort).
+type Notifier interface {
+	NotifyJobs(ctx context.Context) error
+}
+
 type Service struct {
-	repo Repository
+	repo   Repository
+	notify Notifier
 }
 
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
+// WithNotifier attaches an optional enqueue notifier (LISTEN/NOTIFY).
+func (s *Service) WithNotifier(n Notifier) *Service {
+	if s != nil {
+		s.notify = n
+	}
+	return s
+}
+
 func (s *Service) Enqueue(ctx context.Context, orgID, documentID uuid.UUID, operation Operation, traceparent *string) (Job, error) {
 	if !ValidOperation(operation) {
 		return Job{}, ErrInvalidOperation
 	}
-	return s.repo.Enqueue(ctx, orgID, documentID, operation, traceparent)
+	job, err := s.repo.Enqueue(ctx, orgID, documentID, operation, traceparent)
+	if err != nil {
+		return Job{}, err
+	}
+	if s.notify != nil {
+		_ = s.notify.NotifyJobs(ctx)
+	}
+	return job, nil
 }
 
 func (s *Service) Claim(ctx context.Context, workerID string, lease time.Duration) (Job, error) {
