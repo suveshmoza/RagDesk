@@ -10,11 +10,6 @@ const (
 	OriginLive = "live"
 	OriginEval = "eval"
 
-	StatusStreaming = "streaming"
-	StatusCompleted = "completed"
-	StatusFailed    = "failed"
-	StatusCancelled = "cancelled"
-
 	CodeCancelled           = "cancelled"
 	CodeProviderTimeout     = "provider_timeout"
 	CodeProviderUnavailable = "provider_unavailable"
@@ -23,6 +18,17 @@ const (
 	CodeInvalidRequest      = "invalid_request"
 )
 
+type Status string
+
+const (
+	StatusStreaming Status = "streaming"
+	StatusCompleted Status = "completed"
+	StatusFailed    Status = "failed"
+	StatusCancelled Status = "cancelled"
+)
+
+func (s Status) String() string { return string(s) }
+
 type Query struct {
 	ID                  uuid.UUID
 	OrgID               uuid.UUID
@@ -30,7 +36,7 @@ type Query struct {
 	Origin              string
 	Question            string
 	Answer              string
-	Status              string
+	Status              Status
 	LLMProvider         string
 	LLMModel            string
 	PromptVersion       string
@@ -49,7 +55,7 @@ type NewQuery struct {
 	UserID              uuid.UUID
 	Origin              string
 	Question            string
-	Status              string
+	Status              Status
 	LLMProvider         string
 	LLMModel            string
 	PromptVersion       string
@@ -57,7 +63,7 @@ type NewQuery struct {
 }
 
 type Finish struct {
-	Status             string
+	Status             Status
 	Answer             string
 	PromptTokens       int
 	CompletionTokens   int

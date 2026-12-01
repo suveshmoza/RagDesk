@@ -21,7 +21,7 @@ var errClientGone = errors.New("client gone")
 
 // Outcome is the terminal state of one run.
 type Outcome struct {
-	Status string
+	Status Status
 	Code   string
 }
 
@@ -109,7 +109,7 @@ func (x *session) citations(sink Sink) error {
 }
 
 // fail reports a code to the sink and returns the failure for the deferred classification.
-func (x *session) fail(sink Sink, code, message, status string, cause error) error {
+func (x *session) fail(sink Sink, code, message string, status Status, cause error) error {
 	_ = sink.Event("error", map[string]any{"code": code, "message": message})
 	return &runFailure{outcome: Outcome{Status: status, Code: code}, cause: cause}
 }
@@ -188,7 +188,7 @@ func isCancel(err error) bool {
 	return providers.KindOf(err) == providers.KindCanceled
 }
 
-func mapQueryErr(err error) (code, message, status string) {
+func mapQueryErr(err error) (code, message string, status Status) {
 	switch providers.KindOf(err) {
 	case providers.KindTimeout:
 		return CodeProviderTimeout, "provider timed out", StatusFailed

@@ -141,7 +141,7 @@ func (x *session) done(sink Sink) error {
 	return nil
 }
 
-func donePayload(status string, promptTokens, completionTokens int, latencyMs int64, decision generation.Decision, abstained bool, rep generation.CitationReport) map[string]any {
+func donePayload(status Status, promptTokens, completionTokens int, latencyMs int64, decision generation.Decision, abstained bool, rep generation.CitationReport) map[string]any {
 	return map[string]any{
 		"status":               status,
 		"prompt_tokens":        promptTokens,
