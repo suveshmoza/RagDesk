@@ -5,18 +5,19 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
- && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ingest-worker ./cmd/ingest-worker
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ragdesk ./cmd/ragdesk
 
-FROM gcr.io/distroless/static-debian12:nonroot AS api
+FROM gcr.io/distroless/static-debian12:nonroot AS ragdesk
 WORKDIR /
-COPY --from=build /out/api /api
+COPY --from=build /out/ragdesk /ragdesk
 USER nonroot:nonroot
 EXPOSE 8080
-ENTRYPOINT ["/api"]
+ENTRYPOINT ["/ragdesk"]
+CMD ["serve"]
 
-FROM gcr.io/distroless/static-debian12:nonroot AS worker
-WORKDIR /
-COPY --from=build /out/ingest-worker /ingest-worker
-USER nonroot:nonroot
-ENTRYPOINT ["/ingest-worker"]
+# Keep named targets for compose compatibility.
+FROM ragdesk AS api
+CMD ["serve"]
+
+FROM ragdesk AS worker
+CMD ["worker"]

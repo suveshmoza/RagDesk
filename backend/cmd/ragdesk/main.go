@@ -1,35 +1,49 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/suveshmoza/ragdesk/backend/internal/app"
+	"github.com/suveshmoza/ragdesk/backend/internal/bootstrap"
+	"github.com/suveshmoza/ragdesk/backend/internal/document"
+	"github.com/suveshmoza/ragdesk/backend/internal/eval"
+	"github.com/suveshmoza/ragdesk/backend/internal/migrate"
+	"github.com/suveshmoza/ragdesk/backend/internal/observability"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/config"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/database/authrepo"
+	"github.com/suveshmoza/ragdesk/backend/internal/platform/database/documentrepo"
+	"github.com/suveshmoza/ragdesk/backend/internal/seed"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
-// ragdesk is the unified CLI entrypoint. Subcommands currently delegate to the
-// existing cmd binaries so behaviour stays identical while the composition root
-// migrates into internal/app.
 func main() {
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
 	}
 	sub, args := os.Args[1], os.Args[2:]
-	var target string
+	var err error
 	switch sub {
 	case "serve", "api":
-		target = "api"
+		err = runServe()
 	case "worker":
-		target = "ingest-worker"
+		err = runWorker()
 	case "migrate":
-		target = "migrate"
+		err = runMigrate(args)
 	case "bootstrap":
-		target = "bootstrap"
+		err = runBootstrap()
 	case "seed":
-		target = "seed"
+		err = runSeed()
 	case "eval":
-		target = "eval"
+		err = eval.CLI(args)
 	case "help", "-h", "--help":
 		usage()
 		return
@@ -38,36 +52,173 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-
-	cmd := exec.Command(lookSibling(target), args...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Env = os.Environ()
-	if err := cmd.Run(); err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			os.Exit(ee.ExitCode())
-		}
-		fmt.Fprintln(os.Stderr, err)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
 	}
 }
 
-func lookSibling(name string) string {
-	self, err := os.Executable()
-	if err == nil {
-		candidate := filepath.Join(filepath.Dir(self), name)
-		if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
-			return candidate
+func runServe() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	log := observability.NewLogger(cfg.LogLevel)
+	log.Info("starting api", "config", cfg.Redacted())
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return app.RunAPI(ctx, cfg, log)
+}
+
+func runWorker() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	log := observability.NewLogger(cfg.LogLevel)
+	workerID := cfg.Ingest.WorkerID
+	if workerID == "" {
+		workerID = "ingest-worker"
+	}
+	log.Info("starting ingest worker", "worker_id", workerID, "config", cfg.Redacted())
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return app.RunWorker(ctx, cfg, log)
+}
+
+func runMigrate(args []string) error {
+	cmd := "up"
+	if len(args) > 0 {
+		cmd = args[0]
+	}
+	if cmd != "up" && cmd != "down" {
+		return fmt.Errorf("usage: ragdesk migrate [up|down]")
+	}
+	dbURL := os.Getenv("DATABASE_URL")
+	var (
+		result migrate.Result
+		err    error
+	)
+	switch cmd {
+	case "up":
+		result, err = migrate.Up(dbURL)
+	case "down":
+		result, err = migrate.Down(dbURL)
+	}
+	if err != nil {
+		return redact(fmt.Errorf("migrate %s: %w", cmd, err), dbURL)
+	}
+	switch {
+	case result.NilVersion:
+		fmt.Println("migrate: no version applied")
+	case result.Dirty:
+		fmt.Printf("migrate: version %d (dirty)\n", result.Version)
+	case result.NoChange && cmd == "up":
+		fmt.Printf("migrate: already at version %d\n", result.Version)
+	case cmd == "down":
+		fmt.Printf("migrate: reverted to version %d\n", result.Version)
+	default:
+		fmt.Printf("migrate: applied, now at version %d\n", result.Version)
+	}
+	return nil
+}
+
+func runBootstrap() error {
+	cfg, err := config.LoadBootstrap()
+	if err != nil {
+		return err
+	}
+	openCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	pool, err := postgres.OpenPool(openCtx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	defer pool.Close()
+	runCtx, runCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer runCancel()
+	result, err := bootstrap.Run(runCtx, postgres.NewStore(pool), cfg)
+	if err != nil {
+		if errors.Is(err, bootstrap.ErrAlreadyBootstrapped) {
+			return fmt.Errorf("bootstrap already completed")
+		}
+		return err
+	}
+	fmt.Printf("bootstrap complete\n")
+	fmt.Printf("  org_id:      %s\n", result.OrgID)
+	fmt.Printf("  org_slug:    %s\n", result.OrgSlug)
+	fmt.Printf("  admin_email: %s\n", result.AdminEmail)
+	fmt.Println("remove BOOTSTRAP_TOKEN from .env before deploying")
+	return nil
+}
+
+func runSeed() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	slug := strings.TrimSpace(os.Getenv("SEED_ORG_SLUG"))
+	if slug == "" {
+		slug = strings.TrimSpace(os.Getenv("BOOTSTRAP_ORG_SLUG"))
+	}
+	if slug == "" {
+		slug = "local"
+	}
+	dataDir := strings.TrimSpace(os.Getenv("SEED_DATA_DIR"))
+	if dataDir == "" {
+		dataDir = defaultSeedDataDir()
+	}
+	openCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	pool, err := postgres.OpenPool(openCtx, cfg.Database.URL)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	defer pool.Close()
+	runCtx, runCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer runCancel()
+	store := postgres.NewStore(pool)
+	queries := store.Queries()
+	docs := document.NewService(documentrepo.NewDocumentRepository(queries), document.JobsFrom(store.Jobs())).
+		WithTx(documentrepo.NewTxRunner(store))
+	orgs := authrepo.NewRepository(queries)
+	res, err := seed.Run(runCtx, orgs, docs, seed.Options{DataDir: dataDir, OrgSlug: slug})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("seed complete\n")
+	fmt.Printf("  org_slug:  %s\n", res.OrgSlug)
+	fmt.Printf("  org_id:    %s\n", res.OrgID)
+	fmt.Printf("  processed: %d\n", res.Processed)
+	fmt.Printf("  inserted:  %d\n", res.Inserted)
+	fmt.Printf("  skipped:   %d\n", res.Skipped)
+	fmt.Printf("  enqueued:  %d\n", res.Enqueued)
+	fmt.Println("index jobs are queued; ensure the ingest worker is running")
+	return nil
+}
+
+func defaultSeedDataDir() string {
+	candidates := []string{"seed-data", filepath.Join("..", "seed-data")}
+	for _, c := range candidates {
+		abs, err := filepath.Abs(c)
+		if err != nil {
+			continue
+		}
+		if st, err := os.Stat(filepath.Join(abs, "docs")); err == nil && st.IsDir() {
+			return abs
+		}
+		if st, err := os.Stat(abs); err == nil && st.IsDir() {
+			return abs
 		}
 	}
-	if path, err := exec.LookPath("ragdesk-" + name); err == nil {
-		return path
+	return "seed-data"
+}
+
+func redact(err error, secret string) error {
+	if err == nil || secret == "" || !strings.Contains(err.Error(), secret) {
+		return err
 	}
-	if path, err := exec.LookPath(name); err == nil {
-		return path
-	}
-	return name
+	return errors.New(strings.ReplaceAll(err.Error(), secret, "[redacted]"))
 }
 
 func usage() {
