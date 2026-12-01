@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/suveshmoza/ragdesk/backend/internal/generation"
 	"github.com/suveshmoza/ragdesk/backend/internal/observability"
 	"github.com/suveshmoza/ragdesk/backend/internal/providers"
@@ -30,9 +31,13 @@ func (s *Service) Stream(ctx context.Context, q Query, in RunInput, sink Sink) S
 func (x *session) run(ctx context.Context, sink Sink) error {
 	q := x.q
 	queryID := q.ID
+	userID := uuid.Nil
+	if q.UserID != nil {
+		userID = *q.UserID
+	}
 	retr, err := x.s.retrieve.Retrieve(ctx, retrieval.Request{
 		OrgID:    q.OrgID,
-		UserID:   q.UserID,
+		UserID:   userID,
 		Question: q.Question,
 		QueryID:  &queryID,
 		TopK:     x.in.TopK,

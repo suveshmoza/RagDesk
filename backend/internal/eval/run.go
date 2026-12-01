@@ -166,9 +166,10 @@ func (r Runner) execute(ctx context.Context, c Case, resolved Resolved, owned []
 		}
 	}
 
+	userID := r.UserID
 	sum, err := r.Query.Ask(ctx, query.RunInput{
 		OrgID:         r.OrgID,
-		UserID:        r.UserID,
+		UserID:        &userID,
 		Question:      c.Question,
 		Origin:        query.OriginEval,
 		PromptVersion: r.Snapshot.PromptVersion,

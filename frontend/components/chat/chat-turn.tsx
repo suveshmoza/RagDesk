@@ -12,7 +12,7 @@ import type { Turn } from './use-chat-thread';
 const ABSTAIN_FALLBACK =
   'I couldn’t find enough to answer this reliably, so I’d rather not guess. Try rephrasing, or add a document that covers it.';
 
-export function ChatTurn({ turn }: { turn: Turn }) {
+export function ChatTurn({ turn, allowFeedback = true }: { turn: Turn; allowFeedback?: boolean }) {
   return (
     <div className='flex flex-col gap-5.5'>
       <div className='flex justify-end'>
@@ -25,14 +25,17 @@ export function ChatTurn({ turn }: { turn: Turn }) {
           className='min-w-0 flex-1 pt-1'
           aria-busy={turn.status === 'pending'}
         >
-          <AssistantBody turn={turn} />
+          <AssistantBody
+            turn={turn}
+            allowFeedback={allowFeedback}
+          />
         </div>
       </div>
     </div>
   );
 }
 
-function AssistantBody({ turn }: { turn: Turn }) {
+function AssistantBody({ turn, allowFeedback }: { turn: Turn; allowFeedback: boolean }) {
   if (turn.status === 'failed') {
     return (
       <div className='rounded-2xl bg-bad-bg px-4 py-3.5'>
@@ -68,6 +71,7 @@ function AssistantBody({ turn }: { turn: Turn }) {
           <AnswerActions
             queryId={turn.queryId}
             copyText={explanation}
+            allowFeedback={allowFeedback}
           />
         ) : null}
       </>
@@ -85,6 +89,7 @@ function AssistantBody({ turn }: { turn: Turn }) {
         <AnswerActions
           queryId={turn.queryId}
           copyText=''
+          allowFeedback={allowFeedback}
         />
       </>
     );
@@ -106,6 +111,7 @@ function AssistantBody({ turn }: { turn: Turn }) {
         <AnswerActions
           queryId={turn.status === 'completed' ? turn.queryId : null}
           copyText={plainCitations(turn.answer, turn.citations)}
+          allowFeedback={allowFeedback}
         />
       ) : null}
     </>

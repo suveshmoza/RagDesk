@@ -17,6 +17,7 @@ type Querier interface {
 	CountActiveIngestionJobs(ctx context.Context, arg CountActiveIngestionJobsParams) (int64, error)
 	CountUsersByRole(ctx context.Context, role string) (int64, error)
 	CreateDocument(ctx context.Context, arg CreateDocumentParams) (Document, error)
+	CreateEmbedToken(ctx context.Context, arg CreateEmbedTokenParams) (EmbedToken, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
 	CreateQuery(ctx context.Context, arg CreateQueryParams) (Query, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
@@ -42,6 +43,8 @@ type Querier interface {
 	GetChunksByIDs(ctx context.Context, arg GetChunksByIDsParams) ([]Chunk, error)
 	GetDocument(ctx context.Context, arg GetDocumentParams) (Document, error)
 	GetDocumentByContentHash(ctx context.Context, arg GetDocumentByContentHashParams) (Document, error)
+	GetEmbedToken(ctx context.Context, arg GetEmbedTokenParams) (EmbedToken, error)
+	GetEmbedTokenByHash(ctx context.Context, tokenHash string) (EmbedToken, error)
 	GetEvalDatasetByKey(ctx context.Context, arg GetEvalDatasetByKeyParams) (EvalDataset, error)
 	GetFeedback(ctx context.Context, arg GetFeedbackParams) (Feedback, error)
 	GetIngestionJob(ctx context.Context, arg GetIngestionJobParams) (IngestionJob, error)
@@ -63,6 +66,7 @@ type Querier interface {
 	ListChunksByDocument(ctx context.Context, arg ListChunksByDocumentParams) ([]Chunk, error)
 	ListDocumentsByOrg(ctx context.Context, orgID uuid.UUID) ([]Document, error)
 	ListDocumentsFiltered(ctx context.Context, arg ListDocumentsFilteredParams) ([]Document, error)
+	ListEmbedTokens(ctx context.Context, orgID uuid.UUID) ([]EmbedToken, error)
 	ListEvalCasesByDataset(ctx context.Context, datasetID uuid.UUID) ([]EvalCase, error)
 	ListEvalResultsByRun(ctx context.Context, runID uuid.UUID) ([]EvalResult, error)
 	ListQueryRetrievalsByQuery(ctx context.Context, queryID uuid.UUID) ([]QueryRetrieval, error)
@@ -74,6 +78,7 @@ type Querier interface {
 	// Undo a claim without burning an attempt (shutdown or lost lease).
 	ReleaseIngestionJob(ctx context.Context, arg ReleaseIngestionJobParams) (int64, error)
 	RenewLease(ctx context.Context, arg RenewLeaseParams) (int64, error)
+	RevokeEmbedToken(ctx context.Context, arg RevokeEmbedTokenParams) (EmbedToken, error)
 	SetEvalCaseChunkIDs(ctx context.Context, arg SetEvalCaseChunkIDsParams) error
 	UpdateDocumentStatus(ctx context.Context, arg UpdateDocumentStatusParams) (int64, error)
 	UpdateIngestionJobMaxAttempts(ctx context.Context, arg UpdateIngestionJobMaxAttemptsParams) (int64, error)

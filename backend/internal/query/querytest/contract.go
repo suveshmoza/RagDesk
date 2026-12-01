@@ -27,9 +27,10 @@ func Contract(t *testing.T, newRepo func(t *testing.T) (query.Repository, Fixtur
 
 	t.Run("create_and_finish", func(t *testing.T) {
 		repo, fx, get := newRepo(t)
+		userID := fx.UserID
 		created, err := repo.Create(ctx, query.NewQuery{
 			OrgID:               fx.OrgID,
-			UserID:              fx.UserID,
+			UserID:              &userID,
 			Origin:              query.OriginLive,
 			Question:            "What is RagDesk?",
 			Status:              query.StatusStreaming,
@@ -80,9 +81,10 @@ func Contract(t *testing.T, newRepo func(t *testing.T) (query.Repository, Fixtur
 
 	t.Run("finish_wrong_org", func(t *testing.T) {
 		repo, fx, _ := newRepo(t)
+		userID := fx.UserID
 		created, err := repo.Create(ctx, query.NewQuery{
 			OrgID:               fx.OrgID,
-			UserID:              fx.UserID,
+			UserID:              &userID,
 			Origin:              query.OriginLive,
 			Question:            "q",
 			Status:              query.StatusStreaming,

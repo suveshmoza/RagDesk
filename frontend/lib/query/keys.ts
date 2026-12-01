@@ -34,4 +34,7 @@ export const queryKeys = {
     knowledgeGaps: (filters: DashboardRangeFilters & { limit: number; offset: number }) =>
       [...queryKeys.dashboard.all, 'knowledge-gaps', filters] as const,
   },
+  embedTokens: {
+    all: ['embed-tokens'] as const,
+  },
 };

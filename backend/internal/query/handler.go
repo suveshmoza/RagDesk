@@ -55,9 +55,10 @@ func (h *QueryHandler) CreateQuery(w http.ResponseWriter, r *http.Request) error
 		return httpx.ErrBadJSON
 	}
 
+	userID := authCtx.UserID
 	in := RunInput{
 		OrgID:                  authCtx.OrgID,
-		UserID:                 authCtx.UserID,
+		UserID:                 &userID,
 		Question:               question,
 		PromptVersion:          h.promptVersion,
 		MaxTokens:              h.maxTokens,

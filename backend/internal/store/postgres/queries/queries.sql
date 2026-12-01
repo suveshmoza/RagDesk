@@ -1,8 +1,8 @@
 -- name: CreateQuery :one
 INSERT INTO queries (
-  org_id, user_id, origin, question, status,
+  org_id, user_id, embed_token_id, origin, question, status,
   llm_provider, llm_model, prompt_version, question_fingerprint
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING *;
 
 -- name: GetQuery :one

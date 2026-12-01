@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/suveshmoza/ragdesk/backend/internal/query"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/pgconv"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres/sqlc"
 )
 
@@ -24,7 +25,8 @@ var _ query.Repository = (*QueryRepository)(nil)
 func (r *QueryRepository) Create(ctx context.Context, q query.NewQuery) (query.Query, error) {
 	row, err := r.queries.CreateQuery(ctx, sqlc.CreateQueryParams{
 		OrgID:               q.OrgID,
-		UserID:              q.UserID,
+		UserID:              pgconv.AsUUIDPtr(q.UserID),
+		EmbedTokenID:        pgconv.AsUUIDPtr(q.EmbedTokenID),
 		Origin:              q.Origin,
 		Question:            q.Question,
 		Status:              string(q.Status),
@@ -86,7 +88,8 @@ func toQuery(row sqlc.Query) query.Query {
 	return query.Query{
 		ID:                  row.ID,
 		OrgID:               row.OrgID,
-		UserID:              row.UserID,
+		UserID:              pgconv.UUIDPtr(row.UserID),
+		EmbedTokenID:        pgconv.UUIDPtr(row.EmbedTokenID),
 		Origin:              row.Origin,
 		Question:            row.Question,
 		Answer:              answer,

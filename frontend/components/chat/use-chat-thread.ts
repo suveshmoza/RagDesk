@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 
-import { ApiError, streamQuery, type QuerySSECitation } from '@/lib/api';
+import {
+  ApiError,
+  streamQuery,
+  type QuerySSECitation,
+  type StreamQueryHandlers,
+} from '@/lib/api';
+
+export type StreamAsk = (question: string, handlers: StreamQueryHandlers) => Promise<void>;
 
 export type TurnStatus = 'pending' | 'completed' | 'cancelled' | 'failed';
 
@@ -87,10 +94,12 @@ function isAbort(err: unknown): boolean {
   );
 }
 
-/** A client-side thread of independent questions, each streamed from POST /queries. */
-export function useChatThread() {
+/** A client-side thread of independent questions, each streamed from an ask endpoint. */
+export function useChatThread(stream: StreamAsk = streamQuery) {
   const [turns, dispatch] = useReducer(reducer, []);
   const inFlight = useRef<AbortController | null>(null);
+  const streamRef = useRef(stream);
+  streamRef.current = stream;
 
   const send = useCallback(async (question: string) => {
     if (inFlight.current) return;
@@ -100,7 +109,7 @@ export function useChatThread() {
     dispatch({ type: 'start', id, question });
 
     try {
-      await streamQuery(question, {
+      await streamRef.current(question, {
         signal: controller.signal,
         onEvent: (ev) => {
           switch (ev.event) {

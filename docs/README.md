@@ -7,6 +7,7 @@
 | [Providers](providers.md)                        | Embedding, answer, and vector interfaces; Ollama, LM Studio, OpenAI, OpenRouter; retries  |
 | [How data stays in sync](consistency.md)         | Document states, the job queue, retries, deletes, the cleanup pass                        |
 | [Sign-in and access](auth.md)                    | Sessions, CSRF, roles, organization limits, rate limits                                   |
+| [Embed the chat widget](embed.md)                | One script tag for customer sites, allowlist, preview, security                           |
 | [HTTP API](api.md)                               | Conventions, endpoints, the question event stream                                         |
 | [Evaluating answers](eval.md)                    | Question sets, scores, the judge, security checks, reports, baselines                     |
 | [Logs, traces, and metrics](observability.md)    | What is recorded, and what is left out                                                    |

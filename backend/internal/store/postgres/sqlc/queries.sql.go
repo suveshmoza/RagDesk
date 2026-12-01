@@ -9,19 +9,21 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createQuery = `-- name: CreateQuery :one
 INSERT INTO queries (
-  org_id, user_id, origin, question, status,
+  org_id, user_id, embed_token_id, origin, question, status,
   llm_provider, llm_model, prompt_version, question_fingerprint
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at, abstained, question_fingerprint
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at, abstained, question_fingerprint, embed_token_id
 `
 
 type CreateQueryParams struct {
 	OrgID               uuid.UUID
-	UserID              uuid.UUID
+	UserID              pgtype.UUID
+	EmbedTokenID        pgtype.UUID
 	Origin              string
 	Question            string
 	Status              string
@@ -35,6 +37,7 @@ func (q *Queries) CreateQuery(ctx context.Context, arg CreateQueryParams) (Query
 	row := q.db.QueryRow(ctx, createQuery,
 		arg.OrgID,
 		arg.UserID,
+		arg.EmbedTokenID,
 		arg.Origin,
 		arg.Question,
 		arg.Status,
@@ -63,6 +66,7 @@ func (q *Queries) CreateQuery(ctx context.Context, arg CreateQueryParams) (Query
 		&i.CreatedAt,
 		&i.Abstained,
 		&i.QuestionFingerprint,
+		&i.EmbedTokenID,
 	)
 	return i, err
 }
@@ -113,7 +117,7 @@ func (q *Queries) FinishQuery(ctx context.Context, arg FinishQueryParams) (int64
 }
 
 const getQuery = `-- name: GetQuery :one
-SELECT id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at, abstained, question_fingerprint FROM queries
+SELECT id, org_id, user_id, origin, question, answer, status, llm_provider, llm_model, prompt_version, prompt_tokens, completion_tokens, latency_ms, answerability_score, error_code, created_at, abstained, question_fingerprint, embed_token_id FROM queries
 WHERE org_id = $1 AND id = $2
 `
 
@@ -144,6 +148,7 @@ func (q *Queries) GetQuery(ctx context.Context, arg GetQueryParams) (Query, erro
 		&i.CreatedAt,
 		&i.Abstained,
 		&i.QuestionFingerprint,
+		&i.EmbedTokenID,
 	)
 	return i, err
 }

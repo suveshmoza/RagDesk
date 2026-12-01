@@ -38,9 +38,11 @@ func NewService(repo Repository, retrieve Retriever, assemble Assembler, generat
 
 type RunInput struct {
 	OrgID    uuid.UUID
-	UserID   uuid.UUID
-	Question string
-	// Origin is OriginLive or OriginEval. Empty means OriginLive.
+	UserID   *uuid.UUID
+	// EmbedTokenID is set for OriginEmbed traffic; UserID stays nil.
+	EmbedTokenID *uuid.UUID
+	Question     string
+	// Origin is OriginLive, OriginEval, or OriginEmbed. Empty means OriginLive.
 	Origin        string
 	PromptVersion string
 	MaxTokens     int
@@ -57,6 +59,8 @@ func (in RunInput) origin() (string, error) {
 		return OriginLive, nil
 	case OriginEval:
 		return OriginEval, nil
+	case OriginEmbed:
+		return OriginEmbed, nil
 	default:
 		return "", ErrInvalidOrigin
 	}
@@ -91,6 +95,7 @@ func (s *Service) Start(ctx context.Context, in RunInput) (Query, error) {
 	row, err := s.repo.Create(ctx, NewQuery{
 		OrgID:               in.OrgID,
 		UserID:              in.UserID,
+		EmbedTokenID:        in.EmbedTokenID,
 		Origin:              origin,
 		Question:            in.Question,
 		Status:              StatusStreaming,

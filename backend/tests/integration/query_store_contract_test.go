@@ -10,6 +10,7 @@ import (
 	"github.com/suveshmoza/ragdesk/backend/internal/platform/database/queryrepo"
 	"github.com/suveshmoza/ragdesk/backend/internal/query"
 	"github.com/suveshmoza/ragdesk/backend/internal/query/querytest"
+	"github.com/suveshmoza/ragdesk/backend/internal/store/pgconv"
 )
 
 func TestPostgresQueryRepositoryContract(t *testing.T) {
@@ -30,7 +31,8 @@ func TestPostgresQueryRepositoryContract(t *testing.T) {
 			return query.Query{
 				ID:               row.ID,
 				OrgID:            row.OrgID,
-				UserID:           row.UserID,
+				UserID:           pgconv.UUIDPtr(row.UserID),
+				EmbedTokenID:     pgconv.UUIDPtr(row.EmbedTokenID),
 				Origin:           row.Origin,
 				Question:         row.Question,
 				Answer:           answer,

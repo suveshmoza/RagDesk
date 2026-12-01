@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	OriginLive = "live"
-	OriginEval = "eval"
+	OriginLive  = "live"
+	OriginEval  = "eval"
+	OriginEmbed = "embed"
 
 	CodeCancelled           = "cancelled"
 	CodeProviderTimeout     = "provider_timeout"
@@ -32,7 +33,8 @@ func (s Status) String() string { return string(s) }
 type Query struct {
 	ID                  uuid.UUID
 	OrgID               uuid.UUID
-	UserID              uuid.UUID
+	UserID              *uuid.UUID
+	EmbedTokenID        *uuid.UUID
 	Origin              string
 	Question            string
 	Answer              string
@@ -52,7 +54,8 @@ type Query struct {
 
 type NewQuery struct {
 	OrgID               uuid.UUID
-	UserID              uuid.UUID
+	UserID              *uuid.UUID
+	EmbedTokenID        *uuid.UUID
 	Origin              string
 	Question            string
 	Status              Status

@@ -137,25 +137,7 @@ export type StreamQueryHandlers = {
   signal?: AbortSignal;
 };
 
-/** POST /queries and parse typed SSE until done/error or abort. */
-export async function streamQuery(question: string, handlers: StreamQueryHandlers): Promise<void> {
-  const requestId = newRequestId();
-  const headers: Record<string, string> = {
-    Accept: 'text/event-stream',
-    'Content-Type': 'application/json',
-    'X-Request-ID': requestId,
-  };
-  const csrf = readCsrfToken();
-  if (csrf) headers['X-CSRF-Token'] = csrf;
-
-  const res = await fetch(apiUrl('/api/v1/queries'), {
-    method: 'POST',
-    headers,
-    credentials: 'include',
-    body: JSON.stringify({ question } satisfies CreateQueryRequest),
-    signal: handlers.signal,
-  });
-
+async function consumeQuerySSE(res: Response, requestId: string, handlers: StreamQueryHandlers) {
   if (!res.ok) {
     let code = res.statusText;
     try {
@@ -214,4 +196,67 @@ export async function streamQuery(question: string, handlers: StreamQueryHandler
     }
   }
   flush();
+}
+
+/** POST /queries and parse typed SSE until done/error or abort. */
+export async function streamQuery(question: string, handlers: StreamQueryHandlers): Promise<void> {
+  const requestId = newRequestId();
+  const headers: Record<string, string> = {
+    Accept: 'text/event-stream',
+    'Content-Type': 'application/json',
+    'X-Request-ID': requestId,
+  };
+  const csrf = readCsrfToken();
+  if (csrf) headers['X-CSRF-Token'] = csrf;
+
+  const res = await fetch(apiUrl('/api/v1/queries'), {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify({ question } satisfies CreateQueryRequest),
+    signal: handlers.signal,
+  });
+
+  await consumeQuerySSE(res, requestId, handlers);
+}
+
+/** POST /public/queries with embed Bearer token + parent origin. */
+export async function streamPublicQuery(
+  question: string,
+  opts: { token: string; parentOrigin: string },
+  handlers: StreamQueryHandlers,
+): Promise<void> {
+  const requestId = newRequestId();
+  const res = await fetch(apiUrl('/api/v1/public/queries'), {
+    method: 'POST',
+    headers: {
+      Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
+      'X-Request-ID': requestId,
+      Authorization: `Bearer ${opts.token}`,
+      'X-Embed-Parent-Origin': opts.parentOrigin,
+    },
+    body: JSON.stringify({ question } satisfies CreateQueryRequest),
+    signal: handlers.signal,
+  });
+  await consumeQuerySSE(res, requestId, handlers);
+}
+
+export type EmbedToken = components['schemas']['EmbedToken'];
+export type EmbedTokenList = components['schemas']['EmbedTokenList'];
+export type CreateEmbedTokenRequest = components['schemas']['CreateEmbedTokenRequest'];
+
+export async function listEmbedTokens(): Promise<EmbedTokenList> {
+  return apiFetch<EmbedTokenList>('/api/v1/admin/embed-tokens');
+}
+
+export async function createEmbedToken(body: CreateEmbedTokenRequest): Promise<EmbedToken> {
+  return apiFetch<EmbedToken>('/api/v1/admin/embed-tokens', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function revokeEmbedToken(id: string): Promise<EmbedToken> {
+  return apiFetch<EmbedToken>(`/api/v1/admin/embed-tokens/${id}`, { method: 'DELETE' });
 }

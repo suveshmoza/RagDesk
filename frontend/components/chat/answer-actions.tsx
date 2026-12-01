@@ -16,10 +16,13 @@ type Rating = 1 | -1;
 export function AnswerActions({
   queryId,
   copyText,
+  allowFeedback = true,
 }: {
   /** Feedback is only offered once the server has assigned a query id. */
   queryId: string | null;
   copyText: string;
+  /** Embed widget hides thumbs until public feedback exists. */
+  allowFeedback?: boolean;
 }) {
   const submit = useSubmitFeedback();
   const [rating, setRating] = useState<Rating | null>(null);
@@ -56,7 +59,7 @@ export function AnswerActions({
 
   return (
     <div className='mt-2.5 flex gap-0.5'>
-      {queryId ? (
+      {allowFeedback && queryId ? (
         <>
           <Button
             type='button'

@@ -50,6 +50,21 @@ docker compose exec ollama ollama pull llama3.2
 
 Open <http://localhost:3000> and sign in with org `local` and the `BOOTSTRAP_ADMIN_*` credentials. Running on the host, other model providers, and everyday commands are in [Getting started](docs/getting-started.md).
 
+## Embed on any website
+
+Admins create a token under **Embed**, then customers paste one script tag (no npm install):
+
+```html
+<script
+  src="https://your-ragdesk.example/embed.js"
+  data-token="rdk_…"
+  data-mode="bubble"
+  async
+></script>
+```
+
+That mounts a floating chat bubble. Full options and security notes: [docs/embed.md](docs/embed.md).
+
 All pages: [docs/](docs/README.md).
 
 ## Repository layout

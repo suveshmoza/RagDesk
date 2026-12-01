@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RagDesk widget demo</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #152038;
+        --mute: #5b6478;
+        --line: #d9dee8;
+        --shell: #eef1f7;
+        --surf: #ffffff;
+        --pri: #2447e0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial,
+          sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(900px 420px at 10% -10%, #dfe7ff 0%, transparent 55%),
+          radial-gradient(700px 360px at 100% 0%, #f3e9ff 0%, transparent 50%), var(--shell);
+        min-height: 100vh;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        backdrop-filter: blur(10px);
+        background: rgb(238 241 247 / 0.84);
+        border-bottom: 1px solid var(--line);
+        padding: 1rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+      header strong {
+        font-size: 1.05rem;
+      }
+      header span {
+        color: var(--mute);
+        font-size: 0.9rem;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 2.5rem 1.5rem 8rem;
+      }
+      h1 {
+        font-size: clamp(1.8rem, 4vw, 2.4rem);
+        line-height: 1.15;
+        margin: 0 0 0.75rem;
+        letter-spacing: -0.02em;
+      }
+      p {
+        color: var(--mute);
+        line-height: 1.6;
+        margin: 0 0 1rem;
+      }
+      .card {
+        margin-top: 1.75rem;
+        background: var(--surf);
+        border-radius: 18px;
+        padding: 1.25rem 1.35rem;
+        box-shadow: 0 16px 40px -28px rgb(15 23 42 / 0.35);
+      }
+      .card h2 {
+        margin: 0 0 0.5rem;
+        font-size: 1.05rem;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.85em;
+        background: var(--shell);
+        padding: 0.1em 0.35em;
+        border-radius: 6px;
+      }
+      .warn {
+        border-left: 3px solid #c47a00;
+        padding-left: 0.85rem;
+      }
+      a {
+        color: var(--pri);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Acme Docs</strong>
+      <span>Customer site mock · floating widget</span>
+    </header>
+    <main>
+      <h1>Support that lives in the corner.</h1>
+      <p>
+        This page stands in for a customer website. When a token is present, the RagDesk launcher
+        appears bottom-right.
+      </p>
+      <div
+        id="status"
+        class="card warn"
+        hidden
+      ></div>
+      <div class="card">
+        <h2>How embedding works</h2>
+        <p>
+          Customers paste one <code>&lt;script&gt;</code> tag that loads
+          <code>/embed.js</code> from your RagDesk host with a
+          <code>data-token</code>. Their site origin must be on the token allowlist.
+        </p>
+      </div>
+      <div class="card">
+        <h2>Scroll filler</h2>
+        <p>
+          Scroll to confirm the launcher stays fixed. Click it to open chat — Escape or outside
+          click closes it.
+        </p>
+        <p>
+          Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer posuere erat a ante
+          venenatis dapibus posuere velit aliquet.
+        </p>
+        <p>
+          Cum sociis natoque penatibus et magnis dis parturient montes, nascetur ridiculus mus.
+          Maecenas sed diam eget risus varius blandit sit amet non magna.
+        </p>
+      </div>
+    </main>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var token = (params.get('token') || '').trim();
+        var status = document.getElementById('status');
+        if (!token) {
+          status.hidden = false;
+          status.innerHTML =
+            '<h2>No token in the URL</h2><p>Open this page from <a href="/admin/embed">Admin → Embed</a> with <strong>Preview</strong>, or append <code>?token=rdk_…</code>. Allowlist must include <code>' +
+            window.location.origin +
+            '</code>.</p>';
+          return;
+        }
+        var s = document.createElement('script');
+        s.src = '/embed.js';
+        s.async = true;
+        s.setAttribute('data-token', token);
+        s.setAttribute('data-mode', 'bubble');
+        s.setAttribute('data-position', 'bottom-right');
+        document.body.appendChild(s);
+      })();
+    </script>
+  </body>
+</html>

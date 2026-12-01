@@ -1,11 +1,17 @@
 'use client';
 
-import { FileIcon, LayoutDashboardIcon, MenuIcon, MessageCircleIcon } from 'lucide-react';
+import {
+  FileIcon,
+  LayoutDashboardIcon,
+  MenuIcon,
+  MessageCircleIcon,
+  Code2Icon,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 
 import { AppSidebar } from '@/components/app-sidebar';
-import { pathActive, type NavMainItem } from '@/components/nav-main';
+import { type NavMainItem } from '@/components/nav-main';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { TopBarProvider, useTopBarSlots } from '@/components/top-bar';
 import { Button } from '@/components/ui/button';
@@ -16,23 +22,25 @@ import { useAuth } from '@/lib/auth-context';
 
 type NavItem = NavMainItem & {
   roles: readonly User['role'][];
-  /** Shown with the title in the top bar; pages without one put their own content there. */
-  subtitle?: string;
 };
 
 const NAV: readonly NavItem[] = [
   {
     title: 'Chat',
-    subtitle: 'Grounded in your documents',
     url: '/',
     icon: MessageCircleIcon,
     roles: ['admin', 'member'],
   },
   {
     title: 'Documents',
-    subtitle: 'Knowledge base',
     url: '/admin/documents',
     icon: FileIcon,
+    roles: ['admin'],
+  },
+  {
+    title: 'Embed',
+    url: '/admin/embed',
+    icon: Code2Icon,
     roles: ['admin'],
   },
   { title: 'Dashboard', url: '/dashboard', icon: LayoutDashboardIcon, roles: ['admin', 'member'] },
@@ -49,13 +57,13 @@ function displayName(email: string): string {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  if (pathname === '/login') {
+  if (pathname === '/login' || pathname === '/embed' || pathname.startsWith('/embed/')) {
     return children;
   }
-  return <AppFrame pathname={pathname}>{children}</AppFrame>;
+  return <AppFrame>{children}</AppFrame>;
 }
 
-function AppFrame({ pathname, children }: { pathname: string; children: React.ReactNode }) {
+function AppFrame({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { user, loading, logout } = useAuth();
   const { slots, setStart, setActions } = useTopBarSlots();
@@ -63,7 +71,6 @@ function AppFrame({ pathname, children }: { pathname: string; children: React.Re
   const items = user
     ? NAV.filter((item) => allows(item, user.role))
     : NAV.filter((item) => item.url === '/');
-  const current = NAV.find((item) => pathActive(pathname, item.url));
   const sidebarUser = user ? { name: displayName(user.email), email: user.email } : null;
 
   async function onLogout() {
@@ -92,7 +99,6 @@ function AppFrame({ pathname, children }: { pathname: string; children: React.Re
           className='min-h-0 bg-transparent'
         >
           <ShellHeader
-            current={current}
             loading={loading}
             signedIn={user !== null}
             setStart={setStart}
@@ -106,13 +112,11 @@ function AppFrame({ pathname, children }: { pathname: string; children: React.Re
 }
 
 function ShellHeader({
-  current,
   loading,
   signedIn,
   setStart,
   setActions,
 }: {
-  current: NavItem | undefined;
   loading: boolean;
   signedIn: boolean;
   setStart: (node: HTMLElement | null) => void;
@@ -132,12 +136,6 @@ function ShellHeader({
       >
         <MenuIcon strokeWidth={1.7} />
       </Button>
-      {current?.subtitle ? (
-        <div className='ml-1 flex min-w-0 flex-col'>
-          <b className='truncate font-heading text-lg/[1.2] font-semibold'>{current.title}</b>
-          <span className='truncate text-xs/[1.2] text-mute'>{current.subtitle}</span>
-        </div>
-      ) : null}
       <div
         ref={setStart}
         className='contents'

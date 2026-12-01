@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: RagDesk API
-  version: 0.9.0
+  version: 0.10.0
   description: |
-    Phase 9 API for the RagDesk UI (cookie session auth).
+    RagDesk API (cookie session auth + public embed token asks).
 
     Browser clients should call the API same-origin via the Next.js `/api` rewrite
     proxy so HttpOnly session cookies work with SameSite=Lax.
@@ -12,8 +12,9 @@ info:
     not auto-retry after receiving a `meta` event. Citations: only selected-context
     chunk IDs become `citation` events; titles/snippets come from Postgres.
 
-    Dashboard aggregates exclude `origin=eval` and null out rates below `min_sample`.
-    Raw question text on knowledge-gap rows is admin-only.
+    Public widget traffic uses POST /api/v1/public/queries with a Bearer embed token
+    and `X-Embed-Parent-Origin`. Org comes from the token only. Dashboard aggregates
+    still exclude `origin=eval` and `origin=embed`.
 servers:
   - url: http://localhost:8080
 security:
@@ -381,6 +382,120 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/admin/embed-tokens:
+    get:
+      summary: List embed tokens (admin)
+      tags: [embed]
+      responses:
+        "200":
+          description: Embed token list (raw secrets never returned)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbedTokenList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      summary: Create an embed token (admin)
+      description: |
+        Returns the raw token once in `raw_token`. Store it client-side; RagDesk
+        keeps only a hash. Allowed origins must be absolute origins (scheme+host).
+      tags: [embed]
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEmbedTokenRequest"
+      responses:
+        "201":
+          description: Token created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbedToken"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/embed-tokens/{id}:
+    delete:
+      summary: Revoke an embed token (admin)
+      tags: [embed]
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Token revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbedToken"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/public/queries:
+    post:
+      summary: Ask via embed token (typed SSE stream)
+      description: |
+        Unauthenticated widget ask. Org is taken from the embed token. Requires
+        `Authorization: Bearer rdk_…` and `X-Embed-Parent-Origin` matching the
+        token allowlist. Creates a `queries` row with `origin=embed`.
+      tags: [embed]
+      security:
+        - embedBearer: []
+      parameters:
+        - in: header
+          name: X-Embed-Parent-Origin
+          required: true
+          schema:
+            type: string
+          description: Absolute origin of the embedding page (scheme://host[:port])
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateQueryRequest"
+      responses:
+        "200":
+          description: SSE stream (same event shapes as POST /api/v1/queries)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Query pipeline unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     cookieAuth:
@@ -391,6 +506,10 @@ components:
       type: apiKey
       in: header
       name: X-CSRF-Token
+    embedBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: rdk_…
   parameters:
     DocumentID:
       in: path
@@ -716,6 +835,57 @@ components:
           format: uuid
         status:
           type: string
+    CreateEmbedTokenRequest:
+      type: object
+      required: [name, allowed_origins]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        allowed_origins:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            description: Absolute origin, e.g. https://docs.example.com
+        rate_limit_per_minute:
+          type: integer
+          minimum: 1
+          default: 30
+    EmbedToken:
+      type: object
+      required: [id, name, token_prefix, allowed_origins, rate_limit_per_minute, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        token_prefix:
+          type: string
+        allowed_origins:
+          type: array
+          items:
+            type: string
+        rate_limit_per_minute:
+          type: integer
+        revoked_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        raw_token:
+          type: string
+          description: Present only on create; store immediately
+    EmbedTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmbedToken"
     CreateQueryRequest:
       type: object
       required: [question]

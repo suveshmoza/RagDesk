@@ -44,6 +44,19 @@ type Document struct {
 	UpdatedAt   time.Time
 }
 
+type EmbedToken struct {
+	ID                 uuid.UUID
+	OrgID              uuid.UUID
+	Name               string
+	TokenHash          string
+	TokenPrefix        string
+	AllowedOrigins     []string
+	RateLimitPerMinute int32
+	CreatedByUserID    pgtype.UUID
+	RevokedAt          pgtype.Timestamptz
+	CreatedAt          time.Time
+}
+
 type EvalCase struct {
 	ID               uuid.UUID
 	DatasetID        uuid.UUID
@@ -133,7 +146,7 @@ type Organization struct {
 type Query struct {
 	ID                  uuid.UUID
 	OrgID               uuid.UUID
-	UserID              uuid.UUID
+	UserID              pgtype.UUID
 	Origin              string
 	Question            string
 	Answer              *string
@@ -149,6 +162,7 @@ type Query struct {
 	CreatedAt           time.Time
 	Abstained           bool
 	QuestionFingerprint string
+	EmbedTokenID        pgtype.UUID
 }
 
 type QueryRetrieval struct {

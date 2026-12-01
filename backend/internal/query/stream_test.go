@@ -130,7 +130,8 @@ func newHarness(client fakeLLM) harness {
 }
 
 func (h harness) in() RunInput {
-	return RunInput{OrgID: uuid.New(), UserID: uuid.New(), Question: "q?"}
+	userID := uuid.New()
+	return RunInput{OrgID: uuid.New(), UserID: &userID, Question: "q?"}
 }
 
 func (h harness) onlyFinish(t *testing.T) Finish {

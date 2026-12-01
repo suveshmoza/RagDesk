@@ -327,6 +327,103 @@ export interface paths {
       };
     };
   };
+  "/api/v1/admin/embed-tokens": {
+    /** List embed tokens (admin) */
+    get: {
+      responses: {
+        /** @description Embed token list (raw secrets never returned) */
+        200: {
+          content: {
+            "application/json": components["schemas"]["EmbedTokenList"];
+          };
+        };
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["Forbidden"];
+      };
+    };
+    /**
+     * Create an embed token (admin)
+     * @description Returns the raw token once in `raw_token`. Store it client-side; RagDesk
+     * keeps only a hash. Allowed origins must be absolute origins (scheme+host).
+     */
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateEmbedTokenRequest"];
+        };
+      };
+      responses: {
+        /** @description Token created */
+        201: {
+          content: {
+            "application/json": components["schemas"]["EmbedToken"];
+          };
+        };
+        400: components["responses"]["BadRequest"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["Forbidden"];
+      };
+    };
+  };
+  "/api/v1/admin/embed-tokens/{id}": {
+    /** Revoke an embed token (admin) */
+    delete: {
+      parameters: {
+        path: {
+          /** Format: uuid */
+          id: string;
+        };
+      };
+      responses: {
+        /** @description Token revoked */
+        200: {
+          content: {
+            "application/json": components["schemas"]["EmbedToken"];
+          };
+        };
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["Forbidden"];
+        404: components["responses"]["NotFound"];
+      };
+    };
+  };
+  "/api/v1/public/queries": {
+    /**
+     * Ask via embed token (typed SSE stream)
+     * @description Unauthenticated widget ask. Org is taken from the embed token.
+     */
+    post: {
+      parameters: {
+        header: {
+          /** Absolute origin of the embedding page (scheme://host[:port]) */
+          "X-Embed-Parent-Origin": string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateQueryRequest"];
+        };
+      };
+      responses: {
+        /** @description SSE stream (same event shapes as POST /api/v1/queries) */
+        200: {
+          content: {
+            "text/event-stream": string;
+          };
+        };
+        400: components["responses"]["BadRequest"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["Forbidden"];
+        429: components["responses"]["TooManyRequests"];
+        /** @description Query pipeline unavailable */
+        503: {
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+  };
 }
 
 export type webhooks = Record<string, never>;
@@ -490,6 +587,29 @@ export interface components {
       /** Format: uuid */
       job_id: string;
       status: string;
+    };
+    CreateEmbedTokenRequest: {
+      name: string;
+      allowed_origins: string[];
+      /** @default 30 */
+      rate_limit_per_minute?: number;
+    };
+    EmbedToken: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      token_prefix: string;
+      allowed_origins: string[];
+      rate_limit_per_minute: number;
+      /** Format: date-time */
+      revoked_at?: string;
+      /** Format: date-time */
+      created_at: string;
+      /** @description Present only on create; store immediately */
+      raw_token?: string;
+    };
+    EmbedTokenList: {
+      items: components["schemas"]["EmbedToken"][];
     };
     CreateQueryRequest: {
       /** @description User question. Organization is taken from the session, never from the body. */

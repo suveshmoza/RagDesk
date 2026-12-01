@@ -96,7 +96,7 @@ func TestQuerySSEHappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q.Status != "completed" || q.UserID != user.ID {
+	if q.Status != "completed" || !q.UserID.Valid || uuid.UUID(q.UserID.Bytes) != user.ID {
 		t.Fatalf("query=%+v", q)
 	}
 	if q.Answer == nil || *q.Answer == "" {
