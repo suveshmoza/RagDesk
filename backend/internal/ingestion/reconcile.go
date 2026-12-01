@@ -2,10 +2,12 @@ package ingestion
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
 	"github.com/suveshmoza/ragdesk/backend/internal/jobs"
+	"github.com/suveshmoza/ragdesk/backend/internal/store"
 	"github.com/suveshmoza/ragdesk/backend/internal/store/postgres"
 )
 
@@ -81,7 +83,10 @@ func (r *Reconciler) Reconcile(ctx context.Context) (ReconcileResult, error) {
 		return out, err
 	}
 	for _, doc := range ready {
-		if err := r.db.UpdateDocumentStatus(ctx, doc.OrgID, doc.ID, "failed"); err != nil {
+		if err := r.db.UpdateDocumentStatus(ctx, doc.OrgID, doc.ID, "failed", "ready"); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			}
 			return out, err
 		}
 		out.ReadyMarkedFailed++

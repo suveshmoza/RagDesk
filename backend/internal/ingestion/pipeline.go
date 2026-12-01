@@ -109,7 +109,7 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		observability.DefaultMetrics.ObserveIngestion(job.Operation, result, elapsed)
 	}()
 
-	stopRenew := p.startLeaseRenew(ctx, job.ID, workerID)
+	ctx, stopRenew := p.startLeaseRenew(ctx, job.ID, workerID)
 	defer stopRenew()
 
 	doc, err := p.db.GetDocument(ctx, job.OrgID, job.DocumentID)
@@ -123,7 +123,11 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 	}
 
 	if doc.Status != "indexing" {
-		if err := p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "indexing"); err != nil {
+		if err := p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "indexing", "pending", "failed", "ready"); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				result = "permanent"
+				return permanentError{err: fmt.Errorf("document status changed; index obsolete")}
+			}
 			result = "error"
 			return err
 		}
@@ -133,11 +137,15 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 	canonical, err := Normalize(doc.RawContent)
 	endStage()
 	if err != nil {
-		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed")
+		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed", "indexing")
 		result = "permanent"
 		return permanentError{err: err}
 	}
 	if err := p.afterStage(StageNormalize); err != nil {
+		result = classifyResult(err)
+		return err
+	}
+	if err := ctxErr(ctx); err != nil {
 		result = classifyResult(err)
 		return err
 	}
@@ -146,7 +154,7 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 	specs, err := Chunk(canonical, p.chunkCfg)
 	endStage()
 	if err != nil {
-		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed")
+		_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed", "indexing")
 		result = "permanent"
 		return permanentError{err: err}
 	}
@@ -166,13 +174,21 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		result = classifyResult(err)
 		return err
 	}
+	if err := ctxErr(ctx); err != nil {
+		result = classifyResult(err)
+		return err
+	}
 
 	stageCtx, endStage = p.beginStage(ctx, job, StageEmbed)
 	vectors, err := p.embedChunks(stageCtx, chunks)
 	endStage()
 	if err != nil {
+		if lease := ctxErr(ctx); lease != nil {
+			result = classifyResult(lease)
+			return lease
+		}
 		if IsPermanent(err) {
-			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed")
+			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed", "indexing")
 		}
 		result = classifyResult(err)
 		return err
@@ -186,8 +202,12 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 	err = p.upsertVectors(stageCtx, doc, chunks, vectors)
 	endStage()
 	if err != nil {
+		if lease := ctxErr(ctx); lease != nil {
+			result = classifyResult(lease)
+			return lease
+		}
 		if IsPermanent(err) {
-			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed")
+			_ = p.db.UpdateDocumentStatus(ctx, job.OrgID, job.DocumentID, "failed", "indexing")
 		}
 		result = classifyResult(err)
 		return err
@@ -203,8 +223,12 @@ func (p *Pipeline) ProcessIndex(ctx context.Context, job *jobs.Job, workerID str
 		result = "error"
 		return err
 	}
-	if err := p.db.UpdateDocumentStatus(finCtx, job.OrgID, job.DocumentID, "ready"); err != nil {
+	if err := p.db.UpdateDocumentStatus(finCtx, job.OrgID, job.DocumentID, "ready", "indexing"); err != nil {
 		endStage()
+		if errors.Is(err, store.ErrNotFound) {
+			result = "permanent"
+			return permanentError{err: fmt.Errorf("document status changed; index obsolete")}
+		}
 		result = "error"
 		return err
 	}
@@ -236,7 +260,7 @@ func (p *Pipeline) ProcessDelete(ctx context.Context, job *jobs.Job, workerID st
 		observability.DefaultMetrics.ObserveIngestion(job.Operation, result, elapsed)
 	}()
 
-	stopRenew := p.startLeaseRenew(ctx, job.ID, workerID)
+	ctx, stopRenew := p.startLeaseRenew(ctx, job.ID, workerID)
 	defer stopRenew()
 
 	_, err := p.db.GetDocument(ctx, job.OrgID, job.DocumentID)
@@ -407,11 +431,13 @@ func (p *Pipeline) upsertVectors(ctx context.Context, doc postgres.Document, chu
 	return p.vec.Upsert(ctx, recs)
 }
 
-func (p *Pipeline) startLeaseRenew(ctx context.Context, jobID uuid.UUID, workerID string) func() {
+// startLeaseRenew returns a job context cancelled when the lease is lost, and a stop func.
+func (p *Pipeline) startLeaseRenew(ctx context.Context, jobID uuid.UUID, workerID string) (context.Context, func()) {
 	if p.jobs == nil || workerID == "" {
-		return func() {}
+		return ctx, func() {}
 	}
-	renewCtx, cancel := context.WithCancel(ctx)
+	jobCtx, cancelJob := context.WithCancelCause(ctx)
+	renewCtx, cancelRenew := context.WithCancel(jobCtx)
 	go func() {
 		ticker := time.NewTicker(p.lease / 2)
 		defer ticker.Stop()
@@ -423,13 +449,26 @@ func (p *Pipeline) startLeaseRenew(ctx context.Context, jobID uuid.UUID, workerI
 				rctx, rcancel := context.WithTimeout(context.Background(), 10*time.Second)
 				err := p.jobs.Renew(rctx, jobID, workerID, p.lease)
 				rcancel()
-				if err != nil && p.log != nil {
+				if err == nil {
+					continue
+				}
+				if errors.Is(err, jobs.ErrJobNotFound) || errors.Is(err, store.ErrNotFound) {
+					if p.log != nil {
+						p.log.Warn("lease lost; cancelling job", "job_id", jobID, "err", err)
+					}
+					cancelJob(jobs.ErrLeaseLost)
+					return
+				}
+				if p.log != nil {
 					p.log.Warn("lease renew failed", "job_id", jobID, "err", err)
 				}
 			}
 		}
 	}()
-	return cancel
+	return jobCtx, func() {
+		cancelRenew()
+		cancelJob(nil)
+	}
 }
 
 func (p *Pipeline) afterStage(stage string) error {
@@ -437,6 +476,16 @@ func (p *Pipeline) afterStage(stage string) error {
 		return nil
 	}
 	return p.AfterStage(stage)
+}
+
+func ctxErr(ctx context.Context) error {
+	if err := ctx.Err(); err == nil {
+		return nil
+	}
+	if cause := context.Cause(ctx); errors.Is(cause, jobs.ErrLeaseLost) {
+		return jobs.ErrLeaseLost
+	}
+	return context.Cause(ctx)
 }
 
 func (p *Pipeline) beginStage(ctx context.Context, job *jobs.Job, stage string) (context.Context, func()) {
